@@ -1,7 +1,0 @@
-{
-  "version": 2,
-  "routes": [
-    { "src": "/api/extract", "dest": "/api/extract.js" },
-    { "src": "/(.*)", "status": 404, "headers": { "Content-Type": "text/plain" }, "body": "Pareto Knowledge Extractor API. Use POST /api/extract" }
-  ]
-}
