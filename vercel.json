@@ -1,7 +1,7 @@
 {
-  "version": 2,
-  "routes": [
-    { "src": "/api/extract", "dest": "/api/extract.js" },
-    { "src": "/(.*)", "dest": "/api/extract.js" }
-  ]
+  "functions": {
+    "api/extract.js": {
+      "maxDuration": 60
+    }
+  }
 }

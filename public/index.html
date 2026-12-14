@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pareto Knowledge Extractor</title>
+  <style>
+    /* Cull-inspired minimal design */
+    :root {
+      --bg: #0a0a0f;
+      --bg-subtle: #12121a;
+      --fg: #e8e8f0;
+      --muted: #6b6b80;
+      --accent: #c048a4;
+      --accent-hover: #d058b4;
+      --card: #1a1a24;
+      --border: #2a2a3a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      margin: 0;
+      padding: 2rem;
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 0 1rem;
+    }
+
+    header {
+      margin-bottom: 3rem;
+      padding-bottom: 2rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: 600;
+      margin: 0 0 0.5rem 0;
+      letter-spacing: -0.02em;
+    }
+
+    p {
+      color: var(--muted);
+      font-size: 1rem;
+      margin: 0;
+    }
+
+    .upload-area {
+      margin: 3rem 0;
+    }
+
+    .upload-area label {
+      display: block;
+      margin-bottom: 0.75rem;
+      font-weight: 500;
+      color: var(--fg);
+    }
+
+    .file-input {
+      width: 100%;
+      padding: 1rem 1.25rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--fg);
+      font-size: 1rem;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    .file-input:hover {
+      border-color: var(--muted);
+    }
+
+    .file-input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    button {
+      padding: 1rem 1.75rem;
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: 500;
+      cursor: pointer;
+      margin-top: 1rem;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    button:hover {
+      background: var(--accent-hover);
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .status {
+      margin-top: 1.5rem;
+      padding: 1rem 1.25rem;
+      background: var(--bg-subtle);
+      border-radius: 6px;
+      color: var(--muted);
+      font-size: 0.875rem;
+      display: none;
+    }
+
+    .status.visible {
+      display: block;
+    }
+
+    .result {
+      margin-top: 3rem;
+      display: none;
+    }
+
+    .result.visible {
+      display: block;
+    }
+
+    .result h3 {
+      font-size: 1.25rem;
+      margin: 0 0 1rem 0;
+      color: var(--fg);
+    }
+
+    .result pre {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1.5rem;
+      overflow-x: auto;
+      font-size: 0.85rem;
+      color: var(--fg);
+      line-height: 1.5;
+    }
+
+    .library {
+      margin-top: 4rem;
+    }
+
+    .library h2 {
+      font-size: 1.5rem;
+      margin: 0 0 1.5rem 0;
+      color: var(--fg);
+    }
+
+    .library-empty {
+      color: var(--muted);
+      padding: 2rem;
+      text-align: center;
+    }
+
+    .extraction-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+      transition: box-shadow 0.2s;
+    }
+
+    .extraction-item:hover {
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    .extraction-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+
+    .extraction-filename {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+
+    .extraction-date {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+
+    .extaction-action {
+      margin-top: 0.5rem;
+    }
+
+    .extraction-action-btn {
+      display: inline-block;
+      padding: 0.5rem 1rem;
+      background: transparent;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      font-size: 0.875rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .extraction-action-btn:hover {
+      background: var(--accent);
+      color: white;
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 1rem; }
+      h1 { font-size: 1.75rem; }
+      button { width: 100%; }
+      .file-input { font-size: 0.95rem; }
+      .extraction-item { padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Pareto Knowledge Extractor</h1>
+      <p>Upload an ebook (EPUB, TXT or MD) and extract the most valuable 20% of knowledge that provides ~80% of its intellectual value.</p>
+    </header>
+
+    <main>
+      <form id="upload-form">
+        <section class="upload-area">
+          <label for="file">Select a file</label>
+          <input type="file" id="file" name="file" accept=".txt,.md,.epub" required class="file-input">
+          <button type="submit">Extract Knowledge</button>
+        </section>
+      </form>
+
+      <div class="status" id="status">Processing...</div>
+    </main>
+
+    <section class="result" id="result">
+      
+    </section>
+
+    
+  </div>
+
+  <script>
+    const form = document.querySelector('form');
+    const fileInput = document.getElementById('file');
+    const status = document.getElementById('status');
+    const result = document.getElementById('result');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+
+      if (!file) {
+        alert('Please select a file first');
+        return;
+      }
+
+      status.classList.add('visible');
+      result.classList.remove('visible');
+      const btn = form.querySelector('button');
+      btn.disabled = true;
+      btn.textContent = 'Processing...';
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const response = await fetch('/api/extract', {
+          method: 'POST',
+          body: formData
+        });
+
+        const data = await response.json();
+
+        if (data.error) {
+          alert('Error: ' + data.error);
+          status.classList.remove('visible');
+          btn.disabled = false;
+          btn.textContent = 'Extract Knowledge';
+          return;
+        }
+
+        result.innerHTML = '<h3>Extracted Knowledge:</h3><pre>' + (data.text || JSON.stringify(data)).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
+        status.classList.remove('visible');
+        btn.disabled = false;
+        btn.textContent = 'Extract Knowledge';
+        result.classList.add('visible');
+      } catch (err) {
+        console.error('Error:', err);
+        alert('Error processing your request: ' + err.message);
+        status.classList.remove('visible');
+        btn.disabled = false;
+        btn.textContent = 'Extract Knowledge';
+      }
+    });
+  </script>
+</body>
+</html>

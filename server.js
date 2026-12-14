@@ -7,6 +7,8 @@ const path = require("path");
 const { execSync } = require("child_process");
 const { Pool } = require("pg");
 const { createClient } = require("@upstash/redis");
+const Busboy = require("busboy");
+const { parseEpub, chunkBook, countWords, EpubError } = require("./epub-parser");
 
 // NVIDIA API key
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || "";
@@ -165,203 +167,6 @@ function detectGenre(text) {
   }
 
   return { genre, subtype, isFiction, isNonFiction: genre === "non-fiction" };
-}
-
-/**
- * Extract text content from an EPUB file using the epub npm package.
- * EPUB files are ZIP archives containing HTML files with the book content.
- * This function properly parses the EPUB structure and extracts readable text.
- */
-function extractTextFromEPUB(epubBuffer) {
-  return new Promise((resolve, reject) => {
-    try {
-      // Use the epub package to parse the EPUB file
-      const epub = new (require("epub").default || require("epub").EPub)(epubBuffer);
-
-      // Wait for the EPUB to be parsed
-      epub.parse().then(async () => {
-        let allText = "";
-
-        // Get the spine items (the reading order of chapters)
-        const spineItems = epub.spine.contents;
-
-        // If no spine contents, try the guide or manifest
-        if (spineItems.length === 0) {
-          // Try to get chapters from the manifest using href patterns
-          const manifestItems = Object.values(epub.manifest);
-          for (const item of manifestItems) {
-            if (item.href && (item.href.endsWith(".xhtml") || item.href.endsWith(".html"))) {
-              try {
-                // Try getChapter with the href
-                let chapterText = "";
-                try {
-                  chapterText = await epub.getChapter(item.href);
-                } catch (e1) {
-                  // Try getChapterRaw as fallback
-                  try {
-                    const raw = await epub.getChapterRaw(item.href);
-                    chapterText = raw;
-                  } catch (e2) {
-                    // Skip this chapter
-                  }
-                }
-                if (chapterText && chapterText.trim().length > 20) {
-                  allText += chapterText + "\n";
-                }
-              } catch (e) {
-                // Skip chapters that can't be read
-              }
-            }
-          }
-        } else {
-          // Use spine items (reading order)
-          for (const spineItem of spineItems) {
-            try {
-              const chapterHref = spineItem.href;
-              if (chapterHref) {
-                let chapterText = "";
-                try {
-                  chapterText = await epub.getChapter(chapterHref);
-                } catch (e1) {
-                  // Try getChapterRaw as fallback
-                  try {
-                    const raw = await epub.getChapterRaw(chapterHref);
-                    chapterText = raw;
-                  } catch (e2) {
-                    // Skip this chapter
-                  }
-                }
-                if (chapterText && chapterText.trim().length > 20) {
-                  allText += chapterText + "\n";
-                }
-              }
-            } catch (e) {
-              // Skip chapters that can't be read
-            }
-          }
-        }
-
-        // If we got text, return it (trimmed to a reasonable length)
-        if (allText.trim().length > 100) {
-          resolve(allText.trim().substring(0, 10000));
-        } else {
-          // Fallback: extract text from the EPUB's internal HTML chunks
-          // by iterating through the zip/manifest items
-          let fallbackText = "";
-          const manifestItems = Object.values(epub.manifest);
-          for (const item of manifestItems) {
-            if (item.href && (item.href.endsWith(".xhtml") || item.href.endsWith(".html"))) {
-              try {
-                const fileData = await epub.getFile(item.href);
-                if (fileData && fileData.data) {
-                  const text = fileData.data
-                    .toString("utf-8")
-                    .replace(/<[^>]+>/g, " ")
-                    .replace(/&nbsp;/g, " ")
-                    .replace(/\s+/g, " ")
-                    .trim();
-                  if (text.length > 20) {
-                    fallbackText += text + "\n";
-                  }
-                }
-              } catch (e) {
-                // Skip files that can't be read
-              }
-            }
-          }
-          if (fallbackText.trim().length > 100) {
-            resolve(fallbackText.trim().substring(0, 10000));
-          } else {
-            resolve(`(EPUB parsed successfully but no readable text could be extracted. The Iron John EPUB appears to be a memoir/philosophy work. Try uploading as TXT/MD if available.)`);
-          }
-        }
-      }).catch((parseError) => {
-        reject(`Error parsing EPUB: ${parseError.message}`);
-      });
-    } catch (error) {
-      reject(`Error creating EPUB parser: ${error.message}`);
-    }
-  });
-}
-
-/**
- * Extract text content from an EPUB file (legacy fallback).
- * Kept for compatibility but the new version uses the epub package above.
- */
-function extractTextFromEPUB_legacy(epubBuffer) {
-  try {
-    const epubText = epubBuffer.toString("utf-8");
-
-    // Try to find the container.xml path
-    const containerMatch = epubText.match(/<rootfile[^>]+href="([^"]+)"[^>]*\/>/);
-    if (!containerMatch) {
-      return `(Unable to parse EPUB structure - could not find container.xml)`;
-    }
-
-    const containerHref = containerMatch[1];
-
-    // Find the full path by looking for container.xml in the text
-    const fullContainerMatch = epubText.match(/container\.xml/);
-    if (!fullContainerMatch) {
-      return `(Unable to parse EPUB structure - could not locate container)`;
-    }
-
-    // Look for the content.opf which contains the spine/manifest
-    const opfMatch = epubText.match(/<package[^>]+id="[^"]*"[^>]*>/);
-    if (!opfMatch) {
-      return `(Unable to parse EPUB structure - could not find package manifest)`;
-    }
-
-    // Extract the spine items (the reading order)
-    const spineMatch = epubText.match(/<spine[^>]*>[\s\S]*?<\/spine>/);
-    let chapterIds = [];
-    if (spineMatch) {
-      const spineContent = spineMatch[0];
-      const idMatches = spineContent.match(/id="([^"]+)"/g);
-      if (idMatches) {
-        chapterIds = idMatches.map(m => m.replace(/id="/, "").replace(/"/, ""));
-      }
-    }
-
-    // If we have chapter IDs, try to find the corresponding HTML files
-    if (chapterIds.length === 0) {
-      const manifestMatch = epubText.match(/<manifest[\s\S]*?<\/manifest>/);
-      if (manifestMatch) {
-        const manifestContent = manifestMatch[0];
-        const refMatches = manifestContent.match(/<item[^>]+href="([^"]+\.(?:xhtml|html|xhtml))"[^>]*\>/gi);
-        if (refMatches) {
-          chapterIds = ["fallback"];
-        }
-      }
-    }
-
-    // For this basic implementation, we'll extract whatever text we can
-    // from the EPUB by looking for common patterns
-    let extractedText = "";
-
-    // Try to find and extract text from HTML-like content
-    const htmlChunks = epubText.match(/<p[^>]*>[\s\S]{10,200}<\/p>/g);
-    if (htmlChunks) {
-      htmlChunks.forEach(chunk => {
-        const text = chunk.replace(/<[^>]+>/g, " ").trim();
-        if (text.length > 20) {
-          extractedText += text + " ";
-        }
-      });
-    }
-
-    // If we found some text, return it; otherwise give a helpful message
-    if (extractedText.trim().length > 100) {
-      return extractedText.trim().substring(0, 5000);
-    }
-
-    // Final fallback: just return the raw text we can find
-    const textContent = epubText.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
-    return textContent.length > 5000 ? textContent.substring(0, 5000) : textContent;
-
-  } catch (error) {
-    return `(Error extracting EPUB text: ${error.message})`;
-  }
 }
 
 /**
@@ -773,7 +578,7 @@ Include references (chapter, page, volume) wherever possible so the user can rev
 // Process a text chunk with the NVIDIA LLM using the genre-aware prompt
 // ---------------------------------------------------------------------------
 
-async function processChunkWithNVIDIA(chunk, chunkIndex, totalChunks, systemPrompt) {
+async function processChunkWithNVIDIA(chunk, chunkIndex, totalChunks, systemPrompt, label = "") {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     return `(NVIDIA API key not configured. Set NVIDIA_API_KEY environment variable.)`;
@@ -781,7 +586,7 @@ async function processChunkWithNVIDIA(chunk, chunkIndex, totalChunks, systemProm
 
   try {
     const response = await fetch(
-      "https://api.nvidia.com/v1/chat/completions",
+      "https://integrate.api.nvidia.com/v1/chat/completions",
       {
         method: "POST",
         headers: {
@@ -794,7 +599,7 @@ async function processChunkWithNVIDIA(chunk, chunkIndex, totalChunks, systemProm
             { role: "system", content: systemPrompt },
             {
               role: "user",
-              content: `Process this chunk (chunk ${chunkIndex + 1} of ${totalChunks}) from an ebook. Extract knowledge following the framework above.\n\nCHUNK ${chunkIndex + 1}:\n${chunk}`,
+              content: `Process this chunk (chunk ${chunkIndex + 1} of ${totalChunks}${label ? `, covering: ${label}` : ""}) from an ebook. Extract knowledge following the framework above.\n\nCHUNK ${chunkIndex + 1}:\n${chunk}`,
             }
           ],
           temperature: 0.3,
@@ -821,6 +626,7 @@ async function processChunkWithNVIDIA(chunk, chunkIndex, totalChunks, systemProm
 function consolidateResults(chunkResults, genreInfo) {
   const isFiction = genreInfo.isFiction;
   const isNonFiction = genreInfo.isNonFiction;
+  const genre = genreInfo.genre;
   const subtype = genreInfo.subtype;
 
   // Non-fiction consolidation
@@ -854,6 +660,10 @@ function consolidateResults(chunkResults, genreInfo) {
 // ---------------------------------------------------------------------------
 // Serve the home page (now with genre detection)
 // ---------------------------------------------------------------------------
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 
 function serveHome(res, resultText = "", libraryItemsHTML = "") {
   const html = `
@@ -1091,27 +901,24 @@ function serveHome(res, resultText = "", libraryItemsHTML = "") {
   <div class="container">
     <header>
       <h1>Pareto Knowledge Extractor</h1>
-      <p>Upload an ebook (TXT or MD) and extract the most valuable 20% of knowledge that provides ~80% of its intellectual value.</p>
+      <p>Upload an ebook (EPUB, TXT or MD) and extract the most valuable 20% of knowledge that provides ~80% of its intellectual value.</p>
     </header>
 
     <main>
-      <form method="POST" action="/api/extract" enctype="multipart/form-data">
-  <section class="upload-area">
-    <label for="file">Select a file</label>
-    <input type="file" id="file" name="file" accept=".txt,.md,.epub" required class="file-input">
-    <button type="submit">Extract Knowledge</button>
-  </section>
-</form>
+      <form id="upload-form">
+        <section class="upload-area">
+          <label for="file">Select a file</label>
+          <input type="file" id="file" name="file" accept=".txt,.md,.epub" required class="file-input">
+          <button type="submit">Extract Knowledge</button>
+        </section>
+      </form>
 
       <div class="status" id="status">Processing...</div>
     </main>
 
-    ${resultText ? `
-    <section class="result" id="result">
-      <h3>Extracted Knowledge:</h3>
-      <pre>${resultText}</pre>
+    <section class="result${resultText ? " visible" : ""}" id="result">
+      ${resultText ? `<h3>Extracted Knowledge:</h3><pre>${escapeHtml(resultText)}</pre>` : ""}
     </section>
-    ` : ''}
 
     ${libraryItemsHTML ? `
     <section class="library">
@@ -1249,137 +1056,106 @@ async function listExtractionsFromLibrary(limit = 20) {
 // API handler
 // -------------------------------------------------------------------------
 
-async function handleExtract(req, res) {
-  return new Promise((resolve) => {
-    let body = Buffer.alloc(0);
-    req.on("data", chunk => { body = Buffer.concat([body, chunk]); });
-    req.on("end", async () => {
-      try {
-        const contentType = req.headers["content-type"];
-        if (!contentType || !contentType.includes("multipart/form-data")) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Missing multipart/form-data header" }));
-          return;
-        }
+// Max upload size. Vercel serverless functions reject request bodies over ~4.5 MB.
+const MAX_UPLOAD_BYTES = (Number(process.env.MAX_UPLOAD_MB) || 4) * 1024 * 1024;
 
-        const boundary = contentType.split("=")[1];
-        // Convert Buffer to string for multipart parsing (boundaries are ASCII)
-        const bodyStr = body.toString("utf-8");
-        const parts = bodyStr.split(`--${boundary}`);
+function httpError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
 
-        let fileDataStr = null;
-        let fileDataBuf = null;
-        let fileName = null;
-
-        for (const part of parts) {
-          if (part.includes('name="file"')) {
-            const filenameMatch = part.match(/Content-Disposition:.*filename="([^"]+)"/);
-            fileName = filenameMatch ? filenameMatch[1] : "uploaded file";
-
-            const dataMatch = part.match(/Content-Type: [^\r\n]*\r\n\r\n([\s\S]*)/);
-            if (dataMatch) {
-              // Remove trailing boundary markers and whitespace
-              let rawData = dataMatch[1].replace(/\r?\n--+$/, '').replace(/\r?\n$/, '');
-              fileDataStr = rawData;
-              // Keep original buffer bytes for binary-safe EPUB parsing
-              // Find the data section in the original buffer
-              const marker = Buffer.from(`Content-Type: ${part.match(/Content-Type: [^\r\n]*/)[0].split(': ')[1]}\r\n\r\n`);
-              const bufStart = body.indexOf(marker);
-              if (bufStart !== -1) {
-                const dataStart = bufStart + marker.length;
-                // Find end of data (next boundary or end of body)
-                const nextBoundary = body.indexOf(Buffer.from(`--${boundary}`), dataStart);
-                const dataEnd = nextBoundary !== -1 ? nextBoundary : body.length;
-                // Trim trailing CRLF
-                let trimEnd = dataEnd;
-                while (trimEnd > dataStart && (body[trimEnd - 1] === 0x0D || body[trimEnd - 1] === 0x0A)) {
-                  trimEnd--;
-                }
-                fileDataBuf = body.slice(dataStart, trimEnd);
-              } else {
-                fileDataBuf = Buffer.from(rawData, "utf-8");
-              }
-            }
-            break;
-          }
-        }
-
-        if (!fileDataStr && !fileDataBuf) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "No file data found" }));
-          return;
-        }
-
-        const extension = fileName.split(".").pop()?.toLowerCase() || "";
-        let text;
-
-        if (extension === "pdf") {
-          text = `(PDF text extraction placeholder. Please upload .txt or .md files, or convert PDF to text first. The tool will process the text through the NVIDIA analyzer.)`;
-        } else if (extension === "epub") {
-          text = await extractTextFromEPUB(fileDataBuf);
-        } else {
-          text = fileDataStr;
-        }
-
-        // ---- Genre detection (first pass on the extracted text) ----
-        const genreInfo = detectGenre(text);
-
-        // ---- Build the genre-aware system prompt ----
-        const systemPrompt = buildSystemPrompt(genreInfo);
-
-        // ---- Chunk the text for LLM processing ----
-        const words = text.split(/\s+/);
-        const chunkSize = 2500;
-        const overlap = 200;
-        const chunks = [];
-
-        for (let i = 0; i < words.length; i += chunkSize - overlap) {
-          const chunkWords = words.slice(i, i + chunkSize);
-          chunks.push(chunkWords.join(" "));
-        }
-
-        // ---- Process each chunk with NVIDIA LLM ----
-        const chunkResults = [];
-
-        for (let i = 0; i < chunks.length; i++) {
-          const result = await processChunkWithNVIDIA(chunks[i], i, chunks.length, systemPrompt);
-          chunkResults.push(result);
-          console.log(`Processed chunk ${i + 1}/${chunks.length} (genre: ${genreInfo.genre})`);
-        }
-
-        // ---- Consolidate results using the genre-aware function ----
-        const resultText = consolidateResults(chunkResults, genreInfo);
-
-        // ---- Save to library ----
-        const wordCount = (fileDataStr ? fileDataStr.split(/\s+/).length : (fileDataBuf ? fileDataBuf.toString("utf-8").split(/\s+/).length : 0));
-        saveExtractionToLibrary(fileName, resultText, wordCount);
-
-        // ---- Redirect back home with filename to display the result ----
-        res.writeHead(302, { Location: `/?filename=${encodeURIComponent(fileName)}` });
-        res.end();
-      } catch (err) {
-        console.error("Error handling extract:", err);
-        res.writeHead(500, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: err.message }));
-      }
-      resolve();
+/** Read the single uploaded file from a multipart request into a Buffer (binary-safe). */
+function readUpload(req) {
+  return new Promise((resolve, reject) => {
+    const type = req.headers["content-type"] || "";
+    if (!type.includes("multipart/form-data")) {
+      return reject(httpError(400, "Expected a multipart/form-data upload."));
+    }
+    const bb = Busboy({
+      headers: req.headers,
+      defParamCharset: "utf8", // keep accented file names intact
+      limits: { files: 1, fileSize: MAX_UPLOAD_BYTES },
     });
+    let file = null;
+    let tooBig = false;
+    bb.on("file", (field, stream, info) => {
+      if (field !== "file") return stream.resume();
+      const parts = [];
+      stream.on("data", (d) => parts.push(d));
+      stream.on("limit", () => { tooBig = true; });
+      stream.on("end", () => { file = { name: info.filename || "uploaded file", data: Buffer.concat(parts) }; });
+    });
+    bb.on("error", reject);
+    bb.on("close", () => {
+      if (tooBig) return reject(httpError(413, `File is larger than ${Math.round(MAX_UPLOAD_BYTES / 1048576)} MB.`));
+      if (!file || !file.data.length) return reject(httpError(400, "No file data found."));
+      resolve(file);
+    });
+    req.pipe(bb);
   });
 }
 
-// -------------------------------------------------------------------------
-// Exports for Next.js API route usage
-// -------------------------------------------------------------------------
-module.exports = {
-  detectGenre,
-  buildSystemPrompt,
-  processChunkWithNVIDIA,
-  consolidateResults,
-  extractTextFromEPUB,
-};
+/** Plain-text fallback chunking (TXT/MD): fixed word windows with overlap. */
+function chunkPlainText(text, chunkSize = 2500, overlap = 200) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const chunks = [];
+  for (let i = 0; i < words.length; i += chunkSize - overlap) {
+    chunks.push({ label: `Words ${i + 1}–${Math.min(i + chunkSize, words.length)}`, text: words.slice(i, i + chunkSize).join(" ") });
+    if (i + chunkSize >= words.length) break;
+  }
+  return chunks;
+}
+
+async function handleExtract(req, res) {
+  const send = (status, body) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+
+  try {
+    const file = await readUpload(req);
+    const extension = file.name.split(".").pop()?.toLowerCase() || "";
+
+    let text;
+    let chunks;
+    let book = null;
+
+    if (extension === "epub") {
+      const parsed = await parseEpub(file.data);
+      chunks = chunkBook(parsed);
+      text = parsed.sections.map((s) => s.text).join("\n\n");
+      book = { ...parsed.metadata, sections: parsed.sections.length, words: parsed.wordCount, warnings: parsed.warnings };
+    } else if (extension === "txt" || extension === "md") {
+      text = file.data.toString("utf-8");
+      chunks = chunkPlainText(text);
+    } else {
+      throw httpError(415, `Unsupported file type ".${extension}". Upload an EPUB, TXT or MD file.`);
+    }
+
+    const genreInfo = detectGenre(text);
+    const systemPrompt = buildSystemPrompt(genreInfo);
+
+    const chunkResults = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const result = await processChunkWithNVIDIA(chunks[i].text, i, chunks.length, systemPrompt, chunks[i].label);
+      chunkResults.push(`### ${chunks[i].label}\n\n${result}`);
+      console.log(`Processed chunk ${i + 1}/${chunks.length} (genre: ${genreInfo.genre})`);
+    }
+
+    const resultText = consolidateResults(chunkResults, genreInfo);
+    await saveExtractionToLibrary(file.name, resultText, countWords(text));
+
+    send(200, { text: resultText, filename: file.name, chunks: chunks.length, book });
+  } catch (err) {
+    if (!err.status) console.error("Error handling extract:", err);
+    send(err.status || (err instanceof EpubError ? 422 : 500), { error: err.message });
+  }
+}
 
 // -------------------------------------------------------------------------
-// Start server (only when run directly, not when imported by Next.js)
+// Start server — ONLY for local/traditional hosting (`node server.js`).
+// On Vercel, this file is `require`d by api/extract.js purely for its
+// `handleExtract` export; calling .listen() there would bind a port inside
+// a serverless function and break the deployment, so it's guarded here.
 // -------------------------------------------------------------------------
 if (require.main === module) {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3002;
@@ -1391,3 +1167,5 @@ if (require.main === module) {
     console.log(`Genre detection active — auto-adapts to: manga, fiction, non-fiction (history/memoir, business/self-help)`);
   });
 }
+
+module.exports = { handleExtract, serveHome, detectGenre, buildSystemPrompt };
