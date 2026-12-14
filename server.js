@@ -23,20 +23,15 @@ try {
 }
 
 // Neon PostgreSQL client (for persistent storage of extracted knowledge)
+// Connection is created lazily on first use to avoid import-time failures on serverless
 let pool;
-try {
-  pool = new Pool({
-    connectionString: process.env.NEON_DATABASE_URL,
-  });
-  // Verify connection
-  pool.query("SELECT 1").then(() => {
-    console.log("Neon PostgreSQL connected");
-  }).catch(err => {
-    console.error("Neon PostgreSQL connection error:", err.message);
-    pool = null;
-  });
-} catch (e) {
-  console.warn("Neon PostgreSQL not configured - running without persistent storage");
+function getPool() {
+  if (!pool && process.env.NEON_DATABASE_URL) {
+    pool = new Pool({
+      connectionString: process.env.NEON_DATABASE_URL,
+    });
+  }
+  return pool;
 }
 
 // Create HTTP server
@@ -1193,9 +1188,10 @@ function serveHome(res, resultText = "", libraryItemsHTML = "") {
 // -------------------------------------------------------------------------
 
 async function saveExtractionToLibrary(fileName, resultText, wordCount) {
-  if (!pool) return false;
+  const p = getPool();
+  if (!p) return false;
   try {
-    await pool.query(
+    await p.query(
       `INSERT INTO extractions (file_name, result_text, word_count, created_at) VALUES ($1, $2, $3, NOW())`,
       [fileName, resultText, wordCount]
     );
@@ -1210,9 +1206,10 @@ async function saveExtractionToLibrary(fileName, resultText, wordCount) {
 }
 
 async function getExtractionFromLibrary(fileName) {
-  if (pool) {
+  const p = getPool();
+  if (p) {
     try {
-      const result = await pool.query(
+      const result = await p.query(
         `SELECT result_text, word_count, created_at FROM extractions WHERE file_name = $1`,
         [fileName]
       );
@@ -1233,9 +1230,10 @@ async function getExtractionFromLibrary(fileName) {
 }
 
 async function listExtractionsFromLibrary(limit = 20) {
-  if (pool) {
+  const p = getPool();
+  if (p) {
     try {
-      const result = await pool.query(
+      const result = await p.query(
         `SELECT file_name, word_count, created_at FROM extractions ORDER BY created_at DESC LIMIT $1`,
         [limit]
       );
