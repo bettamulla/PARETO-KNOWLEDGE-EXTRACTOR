@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "app/api/extract/route.js", "use": "@vercel/node" },
+    { "src": "app/page.js", "use": "@vercel/node" }
+  ],
+  "routes": [
+    { "src": "/api/extract", "dest": "app/api/extract/route.js" },
+    { "src": "/(.*)", "dest": "app/page.js" }
+  ]
+}

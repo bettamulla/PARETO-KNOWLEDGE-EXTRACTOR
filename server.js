@@ -1100,11 +1100,13 @@ function serveHome(res, resultText = "", libraryItemsHTML = "") {
     </header>
 
     <main>
-      <section class="upload-area">
-        <label for="file">Select a file</label>
-        <input type="file" id="file" name="file" accept=".txt,.md,.epub" required class="file-input">
-        <button type="submit">Extract Knowledge</button>
-      </section>
+      <form method="POST" action="/api/extract" enctype="multipart/form-data">
+  <section class="upload-area">
+    <label for="file">Select a file</label>
+    <input type="file" id="file" name="file" accept=".txt,.md,.epub" required class="file-input">
+    <button type="submit">Extract Knowledge</button>
+  </section>
+</form>
 
       <div class="status" id="status">Processing...</div>
     </main>
@@ -1263,9 +1265,12 @@ async function handleExtract(req, res) {
         }
 
         const boundary = contentType.split("=")[1];
-        const parts = body.split(`--${boundary}`);
+        // Convert Buffer to string for multipart parsing (boundaries are ASCII)
+        const bodyStr = body.toString("utf-8");
+        const parts = bodyStr.split(`--${boundary}`);
 
-        let fileData = null;
+        let fileDataStr = null;
+        let fileDataBuf = null;
         let fileName = null;
 
         for (const part of parts) {
@@ -1273,30 +1278,49 @@ async function handleExtract(req, res) {
             const filenameMatch = part.match(/Content-Disposition:.*filename="([^"]+)"/);
             fileName = filenameMatch ? filenameMatch[1] : "uploaded file";
 
-            const dataMatch = part.match(/Content-Type: [^\r\n]*\r\n\r\n(.*)/s);
+            const dataMatch = part.match(/Content-Type: [^\r\n]*\r\n\r\n([\s\S]*)/);
             if (dataMatch) {
-              const rawData = dataMatch[1];
-              fileData = Buffer.from(rawData, "utf-8");
+              // Remove trailing boundary markers and whitespace
+              let rawData = dataMatch[1].replace(/\r?\n--+$/, '').replace(/\r?\n$/, '');
+              fileDataStr = rawData;
+              // Keep original buffer bytes for binary-safe EPUB parsing
+              // Find the data section in the original buffer
+              const marker = Buffer.from(`Content-Type: ${part.match(/Content-Type: [^\r\n]*/)[0].split(': ')[1]}\r\n\r\n`);
+              const bufStart = body.indexOf(marker);
+              if (bufStart !== -1) {
+                const dataStart = bufStart + marker.length;
+                // Find end of data (next boundary or end of body)
+                const nextBoundary = body.indexOf(Buffer.from(`--${boundary}`), dataStart);
+                const dataEnd = nextBoundary !== -1 ? nextBoundary : body.length;
+                // Trim trailing CRLF
+                let trimEnd = dataEnd;
+                while (trimEnd > dataStart && (body[trimEnd - 1] === 0x0D || body[trimEnd - 1] === 0x0A)) {
+                  trimEnd--;
+                }
+                fileDataBuf = body.slice(dataStart, trimEnd);
+              } else {
+                fileDataBuf = Buffer.from(rawData, "utf-8");
+              }
             }
             break;
           }
         }
 
-        if (!fileData) {
+        if (!fileDataStr && !fileDataBuf) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: "No file data found" }));
           return;
         }
 
-        let text = fileData.toString("utf-8");
         const extension = fileName.split(".").pop()?.toLowerCase() || "";
+        let text;
 
         if (extension === "pdf") {
           text = `(PDF text extraction placeholder. Please upload .txt or .md files, or convert PDF to text first. The tool will process the text through the NVIDIA analyzer.)`;
-        }
-
-        if (extension === "epub") {
-          text = await extractTextFromEPUB(fileData);
+        } else if (extension === "epub") {
+          text = await extractTextFromEPUB(fileDataBuf);
+        } else {
+          text = fileDataStr;
         }
 
         // ---- Genre detection (first pass on the extracted text) ----
@@ -1329,7 +1353,7 @@ async function handleExtract(req, res) {
         const resultText = consolidateResults(chunkResults, genreInfo);
 
         // ---- Save to library ----
-        const wordCount = (fileData.toString("utf-8").split(/\s+/).length || 0);
+        const wordCount = (fileDataStr ? fileDataStr.split(/\s+/).length : (fileDataBuf ? fileDataBuf.toString("utf-8").split(/\s+/).length : 0));
         saveExtractionToLibrary(fileName, resultText, wordCount);
 
         // ---- Redirect back home with filename to display the result ----
@@ -1346,13 +1370,26 @@ async function handleExtract(req, res) {
 }
 
 // -------------------------------------------------------------------------
-// Start server
+// Exports for Next.js API route usage
 // -------------------------------------------------------------------------
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3002;
-server.listen(PORT, async () => {
-  console.log(`Pareto Knowledge Extractor running at http://localhost:${PORT}`);
-  console.log(`NVIDIA_API_KEY: ${process.env.NVIDIA_API_KEY ? 'Configured' : 'Not set'}`);
-  console.log(`UPSTASH_REDIS_REST_URL: ${process.env.UPSTASH_REDIS_REST_URL ? 'Configured' : 'Not set'}`);
-  console.log(`NEON_DATABASE_URL: ${process.env.NEON_DATABASE_URL ? 'Configured' : 'Not set'}`);
-  console.log(`Genre detection active — auto-adapts to: manga, fiction, non-fiction (history/memoir, business/self-help)`);
-});
+module.exports = {
+  detectGenre,
+  buildSystemPrompt,
+  processChunkWithNVIDIA,
+  consolidateResults,
+  extractTextFromEPUB,
+};
+
+// -------------------------------------------------------------------------
+// Start server (only when run directly, not when imported by Next.js)
+// -------------------------------------------------------------------------
+if (require.main === module) {
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3002;
+  server.listen(PORT, async () => {
+    console.log(`Pareto Knowledge Extractor running at http://localhost:${PORT}`);
+    console.log(`NVIDIA_API_KEY: ${process.env.NVIDIA_API_KEY ? 'Configured' : 'Not set'}`);
+    console.log(`UPSTASH_REDIS_REST_URL: ${process.env.UPSTASH_REDIS_REST_URL ? 'Configured' : 'Not set'}`);
+    console.log(`NEON_DATABASE_URL: ${process.env.NEON_DATABASE_URL ? 'Configured' : 'Not set'}`);
+    console.log(`Genre detection active — auto-adapts to: manga, fiction, non-fiction (history/memoir, business/self-help)`);
+  });
+}
