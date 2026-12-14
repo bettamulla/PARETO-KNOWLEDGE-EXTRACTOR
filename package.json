@@ -1,0 +1,14 @@
+{
+  "name": "pareto-knowledge-extractor",
+  "version": "0.1.0",
+  "description": "Pareto Knowledge Extractor - extracts the most valuable 20% of knowledge from any ebook",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "uuid": "^9.0.0"
+  }
+}
