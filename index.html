@@ -343,13 +343,40 @@
       btn.disabled = true;
       btn.textContent = 'Processing...';
 
-      // Elapsed timer so a long run doesn't look frozen. Server is
-      // hard-capped (~48s budget) and always replies by ~50s.
+      // Elapsed timer + progress so a long run doesn't look frozen.
+      // Each section is its own request (~seconds each), so a big book
+      // takes a few minutes total but always makes visible progress.
       const t0 = Date.now();
-      const tick = () => { status.textContent = 'Processing... (' + Math.round((Date.now() - t0) / 1000) + 's — big books can take up to ~50s)'; };
+      let progressMsg = 'Processing...';
+      const tick = () => { status.textContent = progressMsg + ' (' + Math.round((Date.now() - t0) / 1000) + 's elapsed)'; };
       tick();
       const timer = setInterval(tick, 1000);
       const stopTimer = () => clearInterval(timer);
+
+      // One JSON+base64 POST. Throws Error (with .status) on server error
+      // or non-JSON platform error pages, so callers can react per-section.
+      async function postJson(payload) {
+        const response = await fetch('/api/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const rawText = await response.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch (e) {
+          const err = new Error('Server returned HTTP ' + response.status + ' (not JSON): ' + rawText.slice(0, 300));
+          err.status = response.status;
+          throw err;
+        }
+        if (data.error) {
+          const err = new Error(data.error);
+          err.status = response.status;
+          throw err;
+        }
+        return data;
+      }
 
       try {
         // Send as JSON + base64: reliable through Vercel's body handling,
@@ -361,46 +388,51 @@
         for (let i = 0; i < bytes.length; i += CH) {
           binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
         }
-        const response = await fetch('/api/extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filename: file.name, contentBase64: btoa(binary) })
-        });
+        const contentBase64 = btoa(binary);
+        const base = { filename: file.name, contentBase64 };
 
-        // Read as text first: if the platform returns a non-JSON error page
-        // (timeout/crash), show that text instead of a JSON parse error.
-        const rawText = await response.text();
-        let data;
-        try {
-          data = JSON.parse(rawText);
-        } catch (e) {
-          throw new Error('Server returned HTTP ' + response.status + ' (not JSON): ' + rawText.slice(0, 300));
+        // 1) Probe: how many sections is this book?
+        progressMsg = 'Processing...';
+        const probe = await postJson({ ...base, probe: true });
+        const total = probe.chunks || 1;
+        const genre = probe.genre || '';
+
+        // 2) Fetch sections SEQUENTIALLY — one request (one full 60s
+        //    function budget) per section. Render + save after each, so
+        //    progress is visible and nothing is lost if you close the tab.
+        const parts = [];
+        let processed = 0;
+        let fatal = null;
+        for (let idx = 0; idx < total; idx++) {
+          progressMsg = 'Extracting section ' + (idx + 1) + ' of ' + total + '...';
+          tick();
+          try {
+            const d = await postJson({ ...base, chunkIndex: idx });
+            parts.push(d.text || '');
+            processed++;
+          } catch (e) {
+            console.error('Section ' + (idx + 1) + ' failed:', e);
+            parts.push('### Section ' + (idx + 1) + ' of ' + total + '\n\n_(skipped: ' + e.message + ')_');
+            if (e.status === 401 || e.status === 404) { fatal = e; break; }
+          }
+          const partialText = parts.join('\n\n');
+          result.innerHTML = '<h3>Extracted Knowledge:</h3><p style="color:var(--muted)">Section ' + processed + ' of ' + total + ' done — continuing…' + '</p><pre>' + escapeHtml(partialText) + '</pre>';
+          result.classList.add('visible');
+          saveToLibrary({ filename: file.name, text: partialText, genre, createdAt: Date.now() });
         }
+        if (fatal && processed === 0) throw fatal;
 
-        if (data.error) {
-          stopTimer();
-          alert('Error: ' + data.error);
-          status.classList.remove('visible');
-          btn.disabled = false;
-          btn.textContent = 'Extract Knowledge';
-          return;
-        }
-
-        const partialNote = data.partial
-          ? '<p style="color:var(--muted)">Note: processed ' + (data.chunksProcessed ?? '?') + ' of ' + (data.chunks ?? '?') + ' sections before the time limit — the rest are marked skipped in the text.</p>'
-          : '';
-        result.innerHTML = '<h3>Extracted Knowledge:</h3>' + partialNote + '<pre>' + (data.text || JSON.stringify(data)).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
         stopTimer();
-        saveToLibrary({
-          filename: data.filename || file.name,
-          text: data.text || '',
-          genre: data.genre || '',
-          createdAt: Date.now()
-        });
+        const doneText = parts.join('\n\n');
+        const partialNote = processed < total
+          ? '<p style="color:var(--muted)">Note: processed ' + processed + ' of ' + total + ' sections — failed sections are marked "skipped" in the text.</p>'
+          : '';
+        result.innerHTML = '<h3>Extracted Knowledge:</h3>' + partialNote + '<pre>' + escapeHtml(doneText) + '</pre>';
+        result.classList.add('visible');
+        saveToLibrary({ filename: file.name, text: doneText, genre, createdAt: Date.now() });
         status.classList.remove('visible');
         btn.disabled = false;
         btn.textContent = 'Extract Knowledge';
-        result.classList.add('visible');
       } catch (err) {
         stopTimer();
         console.error('Error:', err);

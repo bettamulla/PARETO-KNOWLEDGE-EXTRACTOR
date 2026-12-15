@@ -70,7 +70,16 @@ async function readJsonUpload(req) {
   if (!b64) throw httpError(400, "JSON upload missing contentBase64 field");
   const data = Buffer.from(b64, "base64");
   if (data.length > 10 * 1024 * 1024) throw httpError(413, "File too large (max 10MB)");
-  return { name: obj.filename || obj.name || "uploaded file", data };
+  return {
+    name: obj.filename || obj.name || "uploaded file",
+    data,
+    // Chunked mode (used by the deployed frontend for multi-chunk books):
+    // probe:true -> return chunk count only; chunkIndex:N -> process only
+    // section N. Each section is its OWN request/function invocation, so
+    // it gets its own full 60s instead of racing one clock for the book.
+    probe: obj.probe === true,
+    chunkIndex: Number.isInteger(obj.chunkIndex) ? obj.chunkIndex : undefined,
+  };
 }
 
 async function readUpload(req) {
@@ -222,11 +231,12 @@ async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) 
       },
       body: JSON.stringify({
         // Configurable so a model retirement is a dashboard env change, not a redeploy.
-        // Retired (410 Gone): nvidia/llama-3.1-nemotron-70b-instruct (EOL 2026-11-15),
-        // meta/llama-3.3-70b-instruct (EOL 2026-08-26). Default below verified live 2026-12-15
-        // (dummy-key probe returns 401 auth, not 410). Alternative live model:
-        // nvidia/nemotron-3-ultra-550b-a55b (much slower).
-        model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
+        // Model probed live 2026-12-15 (dummy-key: 401=live, 410=retired, 404=nonexistent):
+        // live = google/gemma-3-12b-it (default, fast non-reasoning instruct),
+        // google/gemma-3-4b-it, z-ai/glm-5.3-flash (live but timed out twice at
+        // 700 AND 350 tokens — slow queueing, replaced), nvidia/nemotron-3-ultra-550b-a55b.
+        // Retired (410): most meta/llama-3.x, mistral-7b, phi-4-mini, gpt-oss, glm-5.2.
+        model: process.env.NVIDIA_MODEL || "google/gemma-3-12b-it",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: "Process this chunk (" + label + ") from an ebook.\n\nCHUNK:\n" + chunkText },
@@ -403,7 +413,7 @@ module.exports = async function handler(req, res) {
     send(res, 200, {
       ok: true,
       build: BUILD_TAG,
-      model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
+      model: process.env.NVIDIA_MODEL || "google/gemma-3-12b-it",
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
       firstAttemptTimeoutMs: FIRST_ATTEMPT_TIMEOUT_MS,
@@ -459,6 +469,24 @@ module.exports = async function handler(req, res) {
     const systemPrompt = buildSystemPrompt(gi);
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
+
+    const wordCount = text.split(/\s+/).length;
+
+    // Probe mode: no LLM call — just tell the frontend how many sections
+    // the book splits into, so it can fetch them one request at a time.
+    if (file.probe) {
+      send(res, 200, {
+        probe: true,
+        filename: file.name,
+        genre: gi.genre,
+        subtype: gi.subtype,
+        wordCount,
+        chunks: chunks.length,
+        build: BUILD_TAG,
+        book,
+      });
+      return;
+    }
 
     // 5. Process chunks with NVIDIA, CONCURRENCY-wide, against a hard
     //    deadline. A slow chunk or a full book must NEVER blow past
@@ -521,6 +549,36 @@ module.exports = async function handler(req, res) {
       throw lastErr || new Error("NVIDIA call failed");
     }
 
+    // Single-section mode: process exactly one chunk in this invocation.
+    // The frontend calls this sequentially per section, so every section
+    // gets the full function budget — a slow model or a 100-section book
+    // degrades to "takes a few minutes with visible progress", not a
+    // hard timeout failure for the whole book.
+    if (typeof file.chunkIndex === "number") {
+      const idx = file.chunkIndex;
+      if (idx < 0 || idx >= chunks.length) {
+        send(res, 400, { error: "chunkIndex " + idx + " out of range (0.." + (chunks.length - 1) + ")" });
+        return;
+      }
+      const result = await callWithRetry(chunks[idx]); // errors -> outer catch (status/message)
+      send(res, 200, {
+        text: "### " + chunks[idx].label + "\n\n" + result,
+        label: chunks[idx].label,
+        chunkIndex: idx,
+        filename: file.name,
+        genre: gi.genre,
+        subtype: gi.subtype,
+        wordCount,
+        chunks: chunks.length,
+        chunksProcessed: 1,
+        partial: false,
+        build: BUILD_TAG,
+        elapsedMs: Date.now() - startedAt,
+        book,
+      });
+      return;
+    }
+
     async function chunkWorker() {
       while (nextChunk < chunks.length) {
         const i = nextChunk++;
@@ -564,7 +622,7 @@ module.exports = async function handler(req, res) {
     const resultText = consolidateResults(chunkResults, gi);
 
     // 8. (No server-side library — the browser saves this to localStorage)
-    const wordCount = text.split(/\s+/).length;
+    // wordCount computed above (probe/single modes use it too).
 
     // 9. Return success
     send(res, 200, {
@@ -593,7 +651,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "slowmodel-fix-3";
+const BUILD_TAG = "chunked-fix-4";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
