@@ -234,7 +234,9 @@ async function callNvidia(systemPrompt, chunkText, label, timeoutMs) {
 
     if (!response.ok) {
       const errText = await response.text();
-      throw httpError(response.status === 429 ? 429 : 500, "NVIDIA API error " + response.status + ": " + errText.substring(0, 200));
+      // Preserve the real status (401 auth, 429 rate limit, 5xx...) so the
+      // caller can retry throttling correctly and the UI shows the truth.
+      throw httpError(response.status, "NVIDIA API error " + response.status + ": " + errText.substring(0, 200));
     }
 
     const data = await response.json();
@@ -462,6 +464,38 @@ module.exports = async function handler(req, res) {
     let successes = 0;
     let firstError = null;
     let skipped = 0;
+    // Shared rate-limit gate: when ANY worker gets a 429, every worker
+    // pauses until cooldownUntil before its next call. This paces the
+    // whole request to NVIDIA's limit instead of all workers hammering
+    // into the wall simultaneously (which is what produced the 429s).
+    let cooldownUntil = 0;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function callWithRetry(chunk) {
+      const MAX_ATTEMPTS = 4;
+      let lastErr = null;
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const wait = cooldownUntil - Date.now();
+        if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
+        const remaining = deadline - Date.now();
+        if (remaining <= 1500) {
+          throw httpError(504, "server time budget reached while waiting out rate limit");
+        }
+        try {
+          return await callNvidia(systemPrompt, chunk.text, chunk.label, remaining - 500);
+        } catch (e) {
+          lastErr = e;
+          const retryable = e.status === 429 || e.status === 502 || e.status === 503;
+          if (!retryable || attempt === MAX_ATTEMPTS - 1) throw e;
+          // Exponential backoff 1s -> 2s -> 4s (+jitter), shared by all workers.
+          const backoff = Math.min(8000, 1000 * Math.pow(2, attempt)) + Math.floor(Math.random() * 500);
+          cooldownUntil = Math.max(cooldownUntil, Date.now() + backoff);
+          console.warn("rate-limited on " + chunk.label + ", backing off " + backoff + "ms (attempt " + (attempt + 1) + ")");
+          await sleep(backoff);
+        }
+      }
+      throw lastErr || new Error("NVIDIA call failed");
+    }
 
     async function chunkWorker() {
       while (nextChunk < chunks.length) {
@@ -473,7 +507,7 @@ module.exports = async function handler(req, res) {
           continue;
         }
         try {
-          const result = await callNvidia(systemPrompt, chunks[i].text, chunks[i].label, remaining);
+          const result = await callWithRetry(chunks[i]);
           chunkResults[i] = "### " + chunks[i].label + "\n\n" + result;
           successes++;
           console.log("chunk " + (i + 1) + "/" + chunks.length + " done in " + (Date.now() - startedAt) + "ms");
@@ -481,6 +515,9 @@ module.exports = async function handler(req, res) {
           if (!firstError) firstError = e;
           chunkResults[i] = "### " + chunks[i].label + "\n\n_(chunk skipped: " + e.message + ")_";
           console.error("chunk " + (i + 1) + " failed:", e.message);
+          // Auth/model/config errors fail every chunk identically; stop
+          // this worker fast instead of burning the budget on placeholders.
+          if (e.status === 401 || e.status === 404) return;
         }
       }
     }
@@ -489,6 +526,9 @@ module.exports = async function handler(req, res) {
     if (successes === 0 && firstError) {
       // Nothing worked at all (bad key, model gone, rate limit): surface
       // the real error fast instead of returning empty placeholders.
+      if (firstError.status === 429) {
+        throw httpError(429, "NVIDIA rate limit hit (429) even after backoff — wait ~60 seconds, then try again. Smaller files help: very large books send many large chunks per minute.");
+      }
       throw firstError;
     }
     const partial = successes < chunks.length;
@@ -526,8 +566,10 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "timeout-fix-1";
-const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "6", 10) || 6);
+const BUILD_TAG = "ratelimit-fix-2";
+// 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
+// ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
+const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
 // Hard budget: always respond before Vercel's 60s maxDuration kills us.
 const REQUEST_BUDGET_MS = Math.max(5000, parseInt(process.env.REQUEST_BUDGET_MS || "48000", 10) || 48000);
 const PER_CALL_TIMEOUT_MS = Math.max(3000, parseInt(process.env.NVIDIA_TIMEOUT_MS || "25000", 10) || 25000);
