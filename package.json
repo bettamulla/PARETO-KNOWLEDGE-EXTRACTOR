@@ -2,10 +2,9 @@
   "name": "pareto-knowledge-extractor",
   "version": "0.1.0",
   "description": "Pareto Knowledge Extractor - extracts the most valuable 20% of knowledge from any ebook",
-  "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js",
+    "start": "node dev/server.js",
+    "dev": "node dev/server.js",
     "test": "node --test test/epub-parser.test.js"
   },
   "dependencies": {

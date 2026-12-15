@@ -8,7 +8,7 @@ const { execSync } = require("child_process");
 const { Pool } = require("pg");
 const { createClient } = require("@upstash/redis");
 const Busboy = require("busboy");
-const { parseEpub, chunkBook, countWords, EpubError } = require("./epub-parser");
+const { parseEpub, chunkBook, countWords, EpubError } = require("../epub-parser");
 
 // NVIDIA API key
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || "";
@@ -594,7 +594,8 @@ async function processChunkWithNVIDIA(chunk, chunkIndex, totalChunks, systemProm
           "Authorization": `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: "nvidia/llama-3.1-nemotron-70b-instruct",
+          // Configurable: previous default (nvidia/llama-3.1-nemotron-70b-instruct) is EOL since 2026-11-15.
+          model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
           messages: [
             { role: "system", content: systemPrompt },
             {
@@ -1173,5 +1174,6 @@ if (require.main === module) {
   });
 }
 
+// Local dev server only. Deployed entrypoint is api/extract.js (self-contained)
+// so Vercel/Netlify never treat this file as a serverless entrypoint.
 module.exports = { handleExtract, serveHome, detectGenre, buildSystemPrompt };
-module.exports.default = handleExtract;
