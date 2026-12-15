@@ -1174,3 +1174,4 @@ if (require.main === module) {
 }
 
 module.exports = { handleExtract, serveHome, detectGenre, buildSystemPrompt };
+module.exports.default = handleExtract;
