@@ -17,11 +17,17 @@ function httpError(status, message) {
 
 async function readUpload(req) {
   return new Promise((resolve, reject) => {
-    const bb = Busboy({
-      headers: req.headers,
-      defParamCharset: "utf8",
-      limits: { files: 1, fileSize: 10 * 1024 * 1024 }, // 10MB limit
-    });
+    let bb;
+    try {
+      bb = Busboy({
+        headers: req.headers,
+        defParamCharset: "utf8",
+        limits: { files: 1, fileSize: 10 * 1024 * 1024 }, // 10MB limit
+      });
+    } catch (err) {
+      reject(new Error("Busboy init failed: " + err.message));
+      return;
+    }
 
     let file = null;
     let tooBig = false;
