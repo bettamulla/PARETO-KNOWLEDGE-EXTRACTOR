@@ -1111,6 +1111,11 @@ async function handleExtract(req, res) {
     res.end(JSON.stringify(body));
   };
 
+  if (!process.env.NVIDIA_API_KEY) {
+    send(500, { error: "NVIDIA_API_KEY environment variable is not set. Please add it in your Vercel project settings." });
+    return;
+  }
+
   try {
     const file = await readUpload(req);
     const extension = file.name.split(".").pop()?.toLowerCase() || "";
