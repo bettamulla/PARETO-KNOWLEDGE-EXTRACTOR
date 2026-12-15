@@ -39,6 +39,8 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.default = handler;
-// Keep the request stream untouched by platform body parsing so both the
-// JSON path and the Busboy multipart fallback in api/extract.js work.
-module.exports.config = { api: { bodyParser: false } };
+// IMPORTANT: do NOT export `config = { api: { bodyParser: false } }` here.
+// That was the timeout bug: @vercel/node's helpers parse JSON bodies into
+// req.body before invoking us. Disabling them leaves a raw stream nothing
+// terminates on this runtime, so POST /api/extract hung until 504.
+// With helpers on, api/extract.js reads the already-parsed req.body object.

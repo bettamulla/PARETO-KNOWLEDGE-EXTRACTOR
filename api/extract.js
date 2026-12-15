@@ -49,18 +49,24 @@ function parseMultipartBuffer(buf, contentType) {
 }
 
 // JSON+base64 upload path (used by the deployed frontend).
-// Avoids multipart streaming entirely — the fragile part on serverless
-// platforms, where the runtime may pre-consume the request stream.
+// On Vercel, @vercel/node helpers have already parsed the JSON body into
+// req.body (an object) before we run — that is the expected path. The raw
+// stream fallback below is only for plain-Node local runs (no helpers).
+// Avoids multipart streaming entirely on the serverless path.
 async function readJsonUpload(req) {
   let obj = req.body;
   if (Buffer.isBuffer(obj)) obj = JSON.parse(obj.toString("utf-8"));
   else if (typeof obj === "string" && obj.trim()) obj = JSON.parse(obj);
   if (!obj || typeof obj !== "object") {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    obj = JSON.parse(Buffer.concat(chunks).toString("utf-8") || "{}");
+    const raw = await new Promise((resolve, reject) => {
+      const parts = [];
+      req.on("data", (d) => parts.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
+      req.on("end", () => resolve(Buffer.concat(parts).toString("utf-8")));
+      req.on("error", reject);
+    });
+    obj = JSON.parse(raw || "{}");
   }
-  const b64 = obj.contentBase64 || obj.fileBase64 || "";
+  const b64 = String(obj.contentBase64 || obj.fileBase64 || "").replace(/\s+/g, "");
   if (!b64) throw httpError(400, "JSON upload missing contentBase64 field");
   const data = Buffer.from(b64, "base64");
   if (data.length > 10 * 1024 * 1024) throw httpError(413, "File too large (max 10MB)");
@@ -192,15 +198,19 @@ function chunkText(text, size = 2500, overlap = 200) {
   return chunks;
 }
 
-async function callNvidia(systemPrompt, chunkText, label) {
+async function callNvidia(systemPrompt, chunkText, label, timeoutMs) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw httpError(500, "NVIDIA_API_KEY not set in Vercel environment variables");
   }
 
+  const budget = Math.min(timeoutMs || PER_CALL_TIMEOUT_MS, PER_CALL_TIMEOUT_MS);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), budget);
   try {
     const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
       method: "POST",
+      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + apiKey,
@@ -217,20 +227,26 @@ async function callNvidia(systemPrompt, chunkText, label) {
           { role: "user", content: "Process this chunk (" + label + ") from an ebook.\n\nCHUNK:\n" + chunkText },
         ],
         temperature: 0.3,
-        max_tokens: 1500,
+        // Shorter output = much faster generation = fits the 60s budget.
+        max_tokens: Math.max(300, parseInt(process.env.NVIDIA_MAX_TOKENS || "1000", 10) || 1000),
       }),
     });
 
     if (!response.ok) {
       const errText = await response.text();
-      throw httpError(500, "NVIDIA API error " + response.status + ": " + errText.substring(0, 200));
+      throw httpError(response.status === 429 ? 429 : 500, "NVIDIA API error " + response.status + ": " + errText.substring(0, 200));
     }
 
     const data = await response.json();
     return data.choices[0]?.message?.content || "(No response from NVIDIA API)";
   } catch (err) {
     if (err.status) throw err;
+    if (err.name === "AbortError") {
+      throw httpError(504, "NVIDIA call timed out after " + budget + "ms for chunk: " + label);
+    }
     throw new Error("NVIDIA call failed: " + err.message);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -377,7 +393,10 @@ module.exports = async function handler(req, res) {
   if (req.method === "GET") {
     send(res, 200, {
       ok: true,
+      build: BUILD_TAG,
       model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
+      concurrency: CONCURRENCY,
+      budgetMs: REQUEST_BUDGET_MS,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       // Only NVIDIA_API_KEY (+ optional NVIDIA_MODEL) are required now.
       // No database/Redis: the library lives in the browser (localStorage).
@@ -413,8 +432,9 @@ module.exports = async function handler(req, res) {
     } else if (extension === "txt" || extension === "md") {
       text = file.data.toString("utf-8");
       const totalWords = text.split(/\s+/).length;
-      chunks = chunkText(text).map((t, i) => ({
-        label: "Words " + (i * 2500 + 1) + "-" + Math.min((i + 1) * 2500, totalWords),
+      // Same larger chunks as EPUB: fewer LLM calls, fits the time budget.
+      chunks = chunkText(text, 4000, 200).map((t, i) => ({
+        label: "Words " + (i * 4000 + 1) + "-" + Math.min((i + 1) * 4000, totalWords),
         text: t,
       }));
     } else {
@@ -428,20 +448,50 @@ module.exports = async function handler(req, res) {
     // 4. Build system prompt
     const systemPrompt = buildSystemPrompt(gi);
 
-    console.log("Chunks:", chunks.length, "Genre:", gi.genre);
+    console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 
-    // 5. Process each chunk with NVIDIA (3 in parallel so a 41-chunk book
-    //    can finish inside the 60s serverless limit; order preserved)
-    const chunkResults = new Array(chunks.length);
+    // 5. Process chunks with NVIDIA, CONCURRENCY-wide, against a hard
+    //    deadline. A slow chunk or a full book must NEVER blow past
+    //    Vercel's 60s maxDuration (that surfaces as a 504 timeout with
+    //    no body at all) — instead we return whatever finished, marked
+    //    partial. One failed chunk no longer kills the whole book.
+    const startedAt = Date.now();
+    const deadline = startedAt + REQUEST_BUDGET_MS;
+    const chunkResults = new Array(chunks.length).fill("");
     let nextChunk = 0;
+    let successes = 0;
+    let firstError = null;
+    let skipped = 0;
+
     async function chunkWorker() {
       while (nextChunk < chunks.length) {
         const i = nextChunk++;
-        const result = await callNvidia(systemPrompt, chunks[i].text, chunks[i].label);
-        chunkResults[i] = "### " + chunks[i].label + "\n\n" + result;
+        const remaining = deadline - Date.now();
+        if (remaining <= 1500) {
+          skipped++;
+          chunkResults[i] = "### " + chunks[i].label + "\n\n_(skipped: server time budget reached — re-run or upload in parts for the rest)_";
+          continue;
+        }
+        try {
+          const result = await callNvidia(systemPrompt, chunks[i].text, chunks[i].label, remaining);
+          chunkResults[i] = "### " + chunks[i].label + "\n\n" + result;
+          successes++;
+          console.log("chunk " + (i + 1) + "/" + chunks.length + " done in " + (Date.now() - startedAt) + "ms");
+        } catch (e) {
+          if (!firstError) firstError = e;
+          chunkResults[i] = "### " + chunks[i].label + "\n\n_(chunk skipped: " + e.message + ")_";
+          console.error("chunk " + (i + 1) + " failed:", e.message);
+        }
       }
     }
-    await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, () => chunkWorker()));
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, chunks.length) }, () => chunkWorker()));
+
+    if (successes === 0 && firstError) {
+      // Nothing worked at all (bad key, model gone, rate limit): surface
+      // the real error fast instead of returning empty placeholders.
+      throw firstError;
+    }
+    const partial = successes < chunks.length;
 
     // 7. Consolidate
     const resultText = consolidateResults(chunkResults, gi);
@@ -457,6 +507,10 @@ module.exports = async function handler(req, res) {
       subtype: gi.subtype,
       wordCount: wordCount,
       chunks: chunks.length,
+      chunksProcessed: successes,
+      partial,
+      build: BUILD_TAG,
+      elapsedMs: Date.now() - startedAt,
       book,
     });
 
@@ -470,5 +524,13 @@ module.exports = async function handler(req, res) {
   }
 };
 
-// See index.js: keep the raw stream for Busboy / manual JSON reads.
-module.exports.config = { api: { bodyParser: false } };
+// VERSION marker: bump when deploying fixes so /api/extract GET can prove
+// the new code is live (not a stale cached deployment).
+const BUILD_TAG = "timeout-fix-1";
+const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "6", 10) || 6);
+// Hard budget: always respond before Vercel's 60s maxDuration kills us.
+const REQUEST_BUDGET_MS = Math.max(5000, parseInt(process.env.REQUEST_BUDGET_MS || "48000", 10) || 48000);
+const PER_CALL_TIMEOUT_MS = Math.max(3000, parseInt(process.env.NVIDIA_TIMEOUT_MS || "25000", 10) || 25000);
+// NOTE: no `module.exports.config = { api: { bodyParser: false } }` here —
+// that disabled @vercel/node's JSON parsing into req.body and caused the
+// upload POST to hang until the function timed out. Leave helpers on.

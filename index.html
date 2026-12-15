@@ -343,6 +343,14 @@
       btn.disabled = true;
       btn.textContent = 'Processing...';
 
+      // Elapsed timer so a long run doesn't look frozen. Server is
+      // hard-capped (~48s budget) and always replies by ~50s.
+      const t0 = Date.now();
+      const tick = () => { status.textContent = 'Processing... (' + Math.round((Date.now() - t0) / 1000) + 's — big books can take up to ~50s)'; };
+      tick();
+      const timer = setInterval(tick, 1000);
+      const stopTimer = () => clearInterval(timer);
+
       try {
         // Send as JSON + base64: reliable through Vercel's body handling,
         // unlike multipart streaming inside serverless functions.
@@ -370,6 +378,7 @@
         }
 
         if (data.error) {
+          stopTimer();
           alert('Error: ' + data.error);
           status.classList.remove('visible');
           btn.disabled = false;
@@ -377,7 +386,11 @@
           return;
         }
 
-        result.innerHTML = '<h3>Extracted Knowledge:</h3><pre>' + (data.text || JSON.stringify(data)).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
+        const partialNote = data.partial
+          ? '<p style="color:var(--muted)">Note: processed ' + (data.chunksProcessed ?? '?') + ' of ' + (data.chunks ?? '?') + ' sections before the time limit — the rest are marked skipped in the text.</p>'
+          : '';
+        result.innerHTML = '<h3>Extracted Knowledge:</h3>' + partialNote + '<pre>' + (data.text || JSON.stringify(data)).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
+        stopTimer();
         saveToLibrary({
           filename: data.filename || file.name,
           text: data.text || '',
@@ -389,6 +402,7 @@
         btn.textContent = 'Extract Knowledge';
         result.classList.add('visible');
       } catch (err) {
+        stopTimer();
         console.error('Error:', err);
         alert('Error processing your request: ' + err.message);
         status.classList.remove('visible');
