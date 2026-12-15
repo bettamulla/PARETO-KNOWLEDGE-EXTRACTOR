@@ -309,6 +309,12 @@ module.exports = async function handler(req, res) {
   }
 
   try {
+    const type = req.headers["content-type"] || "";
+    if (!type.includes("multipart")) {
+      send(res, 400, { error: "Expected multipart/form-data upload. Content-Type received: " + (type || "(none)") });
+      return;
+    }
+
     // 1. Read upload
     const file = await readUpload(req);
     const extension = file.name.split(".").pop()?.toLowerCase() || "";
