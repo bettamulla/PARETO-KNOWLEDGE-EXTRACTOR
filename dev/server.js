@@ -5,36 +5,14 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
-const { Pool } = require("pg");
-const { createClient } = require("@upstash/redis");
 const Busboy = require("busboy");
 const { parseEpub, chunkBook, countWords, EpubError } = require("../epub-parser");
 
 // NVIDIA API key
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || "";
 
-// Upstash Redis client (for extraction metadata / library indexing)
-let upstashRedis;
-try {
-  upstashRedis = createClient({
-    url: process.env.UPSTASH_REDIS_REST_URL,
-    token: process.env.UPSTASH_REDIS_REST_TOKEN,
-  });
-} catch (e) {
-  console.warn("Upstash Redis not configured - running without metadata indexing");
-}
-
-// Neon PostgreSQL client (for persistent storage of extracted knowledge)
-// Connection is created lazily on first use to avoid import-time failures on serverless
-let pool;
-function getPool() {
-  if (!pool && process.env.NEON_DATABASE_URL) {
-    pool = new Pool({
-      connectionString: process.env.NEON_DATABASE_URL,
-    });
-  }
-  return pool;
-}
+// No server-side storage (Neon/Upstash removed by owner).
+// The library lives in the browser (localStorage) — see index.html.
 
 // Create HTTP server
 const server = http.createServer(async (req, res) => {
@@ -995,63 +973,12 @@ function serveHome(res, resultText = "", libraryItemsHTML = "") {
 // Library functions
 // -------------------------------------------------------------------------
 
-async function saveExtractionToLibrary(fileName, resultText, wordCount) {
-  const p = getPool();
-  if (!p) return false;
-  try {
-    await p.query(
-      `INSERT INTO extractions (file_name, result_text, word_count, created_at) VALUES ($1, $2, $3, NOW())`,
-      [fileName, resultText, wordCount]
-    );
-    if (upstashRedis) {
-      await upstashRedis.set(`extraction:${fileName}`, resultText);
-    }
-    return true;
-  } catch (err) {
-    console.error("Error saving to library:", err);
-    return false;
-  }
-}
-
-async function getExtractionFromLibrary(fileName) {
-  const p = getPool();
-  if (p) {
-    try {
-      const result = await p.query(
-        `SELECT result_text, word_count, created_at FROM extractions WHERE file_name = $1`,
-        [fileName]
-      );
-      if (result.rows.length > 0) return result.rows[0];
-    } catch (err) {
-      console.error("Error getting from pool:", err);
-    }
-  }
-  if (upstashRedis) {
-    try {
-      const data = await upstashRedis.get(`extraction:${fileName}`);
-      if (data) return { result_text: data, wordCount: 0, created_at: new Date() };
-    } catch (err) {
-      console.error("Error getting from upstash:", err);
-    }
-  }
-  return null;
-}
-
-async function listExtractionsFromLibrary(limit = 20) {
-  const p = getPool();
-  if (p) {
-    try {
-      const result = await p.query(
-        `SELECT file_name, word_count, created_at FROM extractions ORDER BY created_at DESC LIMIT $1`,
-        [limit]
-      );
-      return result.rows;
-    } catch (err) {
-      console.error("Error listing extractions:", err);
-    }
-  }
-  return [];
-}
+// No server-side library (storage removed). These stubs keep the local
+// dev server's GET / handler working; the real library is client-side
+// localStorage in index.html.
+async function saveExtractionToLibrary() { return false; }
+async function getExtractionFromLibrary() { return null; }
+async function listExtractionsFromLibrary() { return []; }
 
 // -------------------------------------------------------------------------
 // API handler
@@ -1168,8 +1095,6 @@ if (require.main === module) {
   server.listen(PORT, async () => {
     console.log(`Pareto Knowledge Extractor running at http://localhost:${PORT}`);
     console.log(`NVIDIA_API_KEY: ${process.env.NVIDIA_API_KEY ? 'Configured' : 'Not set'}`);
-    console.log(`UPSTASH_REDIS_REST_URL: ${process.env.UPSTASH_REDIS_REST_URL ? 'Configured' : 'Not set'}`);
-    console.log(`NEON_DATABASE_URL: ${process.env.NEON_DATABASE_URL ? 'Configured' : 'Not set'}`);
     console.log(`Genre detection active — auto-adapts to: manga, fiction, non-fiction (history/memoir, business/self-help)`);
   });
 }

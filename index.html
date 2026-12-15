@@ -248,10 +248,15 @@
     </main>
 
     <section class="result" id="result">
-      
+
     </section>
 
-    
+    <section class="library" id="library">
+      <h2>Extraction Library</h2>
+      <p style="color:var(--muted);font-size:0.875rem;margin:0 0 1rem 0;">Saved on this device only (no database).</p>
+      <div id="library-list"></div>
+    </section>
+
   </div>
 
   <script>
@@ -259,6 +264,69 @@
     const fileInput = document.getElementById('file');
     const status = document.getElementById('status');
     const result = document.getElementById('result');
+
+    // ---- Client-side library (localStorage; no Neon/Upstash needed) ----
+    const LIB_KEY = 'pareto-library-v1';
+    const libraryList = document.getElementById('library-list');
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function loadLibrary() {
+      try { return JSON.parse(localStorage.getItem(LIB_KEY)) || []; } catch (e) { return []; }
+    }
+
+    function saveToLibrary(entry) {
+      let items = loadLibrary().filter(i => i.filename !== entry.filename);
+      items.unshift(entry);
+      items = items.slice(0, 20);
+      try {
+        localStorage.setItem(LIB_KEY, JSON.stringify(items));
+      } catch (e) {
+        // Quota exceeded: keep only the newest 5, then give up silently.
+        try { localStorage.setItem(LIB_KEY, JSON.stringify(items.slice(0, 5))); } catch (e2) {}
+      }
+      renderLibrary();
+    }
+
+    function renderLibrary() {
+      const items = loadLibrary();
+      if (!items.length) {
+        libraryList.innerHTML = '<p class="library-empty">No extractions saved yet. Extract a book above and it will appear here.</p>';
+        return;
+      }
+      libraryList.innerHTML = items.map((item, idx) => `
+        <div class="extraction-item">
+          <div class="extraction-meta">
+            <span class="extraction-filename">${escapeHtml(item.filename)}${item.genre ? ' · ' + escapeHtml(item.genre) : ''}</span>
+            <span class="extraction-date">${new Date(item.createdAt).toLocaleDateString()}</span>
+          </div>
+          <div class="extaction-action">
+            <button type="button" class="extraction-action-btn" data-view="${idx}">View</button>
+            <button type="button" class="extraction-action-btn" data-del="${idx}">Delete</button>
+          </div>
+        </div>`).join('');
+      libraryList.querySelectorAll('[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = loadLibrary()[Number(btn.dataset.view)];
+          if (!item) return;
+          result.innerHTML = '<h3>Extracted Knowledge:</h3><pre>' + escapeHtml(item.text) + '</pre>';
+          result.classList.add('visible');
+          result.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+      libraryList.querySelectorAll('[data-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const itemsNow = loadLibrary();
+          itemsNow.splice(Number(btn.dataset.del), 1);
+          try { localStorage.setItem(LIB_KEY, JSON.stringify(itemsNow)); } catch (e) {}
+          renderLibrary();
+        });
+      });
+    }
+
+    renderLibrary();
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -295,6 +363,12 @@
         }
 
         result.innerHTML = '<h3>Extracted Knowledge:</h3><pre>' + (data.text || JSON.stringify(data)).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
+        saveToLibrary({
+          filename: data.filename || file.name,
+          text: data.text || '',
+          genre: data.genre || '',
+          createdAt: Date.now()
+        });
         status.classList.remove('visible');
         btn.disabled = false;
         btn.textContent = 'Extract Knowledge';

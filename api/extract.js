@@ -318,67 +318,8 @@ function consolidateResults(results, gi) {
   return combined;
 }
 
-// Library storage is OPTIONAL and best-effort. Extraction must never fail
-// because Neon/Upstash env vars are missing, misnamed, or the table is absent.
-// Verified env var names (Vercel integrations):
-//   Neon:    DATABASE_URL / POSTGRES_URL / NEON_DATABASE_URL
-//   Upstash: KV_REST_API_URL + KV_REST_API_TOKEN (REST) — NOT KV_URL/REDIS_URL
-//            (those are native-protocol URLs the REST client cannot use)
-//   Manual:  UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
-async function saveToLibrary(fileName, resultText, wordCount) {
-  const dbUrl =
-    process.env.NEON_DATABASE_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL;
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const redisToken =
-    process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-
-  // --- Neon/Postgres via pg (creates the table if the integration didn't) ---
-  try {
-    if (dbUrl) {
-      const { Pool } = require("pg");
-      const pool = new Pool({ connectionString: dbUrl });
-      try {
-        await pool.query(
-          `CREATE TABLE IF NOT EXISTS extractions (
-             id SERIAL PRIMARY KEY,
-             file_name TEXT NOT NULL,
-             result_text TEXT NOT NULL,
-             word_count INT NOT NULL DEFAULT 0,
-             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-           )`
-        );
-        await pool.query(
-          "INSERT INTO extractions (file_name, result_text, word_count, created_at) VALUES ($1, $2, $3, NOW())",
-          [fileName, resultText, wordCount]
-        );
-      } finally {
-        await pool.end();
-      }
-    }
-  } catch (e) {
-    console.error("Library save error (non-fatal):", e.message);
-  }
-
-  // --- Upstash via raw REST fetch (no SDK init needed) ---
-  try {
-    if (redisUrl && redisToken && /^https?:\/\//.test(redisUrl)) {
-      const key = encodeURIComponent("extraction:" + fileName);
-      const resp = await fetch(redisUrl.replace(/\/$/, "") + "/set/" + key, {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + redisToken,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(resultText),
-      });
-      if (!resp.ok) {
-        console.error("Redis REST save failed (non-fatal): HTTP " + resp.status);
-      }
-    }
-  } catch (e) {
-    console.error("Redis save error (non-fatal):", e.message);
-  }
-}
+// No server-side library storage (Neon/Upstash removed by owner).
+// The browser UI saves extractions to localStorage instead — see index.html.
 
 // Preferred EPUB path: spine-order parser with chapter-aware chunking.
 // Falls back to naive JSZip text dump if the parser rejects the file.
@@ -417,13 +358,10 @@ module.exports = async function handler(req, res) {
       ok: true,
       model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
-      hasDatabaseUrl: !!(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL),
-      hasRedisRest: !!(
-        (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL) &&
-        (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN)
-      ),
+      // Only NVIDIA_API_KEY (+ optional NVIDIA_MODEL) are required now.
+      // No database/Redis: the library lives in the browser (localStorage).
       relevantEnvVarNames: Object.keys(process.env)
-        .filter((k) => /NVIDIA|DATABASE|POSTGRES|NEON|REDIS|KV_|UPSTASH/.test(k))
+        .filter((k) => /^NVIDIA_(API_KEY|MODEL)$/.test(k))
         .sort(),
     });
     return;
@@ -486,9 +424,8 @@ module.exports = async function handler(req, res) {
     // 7. Consolidate
     const resultText = consolidateResults(chunkResults, gi);
 
-    // 8. Save to library (optional, non-fatal)
+    // 8. (No server-side library — the browser saves this to localStorage)
     const wordCount = text.split(/\s+/).length;
-    await saveToLibrary(file.name, resultText, wordCount);
 
     // 9. Return success
     send(res, 200, {
