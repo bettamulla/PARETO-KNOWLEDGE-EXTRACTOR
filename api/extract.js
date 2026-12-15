@@ -198,13 +198,18 @@ function chunkText(text, size = 2500, overlap = 200) {
   return chunks;
 }
 
-async function callNvidia(systemPrompt, chunkText, label, timeoutMs) {
+async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw httpError(500, "NVIDIA_API_KEY not set in Vercel environment variables");
   }
 
-  const budget = Math.min(timeoutMs || PER_CALL_TIMEOUT_MS, PER_CALL_TIMEOUT_MS);
+  // Caller passes a budget derived from the request deadline; the old
+  // hard 25s cap here aborted calls the model would have finished in
+  // 26-40s (slow queue on the free endpoint) — hence the user-visible
+  // "timed out after 25000ms". Now the caller's remaining budget rules.
+  const budget = Math.max(3000, timeoutMs || PER_CALL_TIMEOUT_MS);
+  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "700", 10) || 700);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budget);
   try {
@@ -228,7 +233,9 @@ async function callNvidia(systemPrompt, chunkText, label, timeoutMs) {
         ],
         temperature: 0.3,
         // Shorter output = much faster generation = fits the 60s budget.
-        max_tokens: Math.max(300, parseInt(process.env.NVIDIA_MAX_TOKENS || "1000", 10) || 1000),
+        // 700 default (was 1000): at free-tier speeds 1000 tokens alone
+        // could take >25s; callWithRetry halves this again on timeout.
+        max_tokens: tokens,
       }),
     });
 
@@ -399,6 +406,7 @@ module.exports = async function handler(req, res) {
       model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
+      firstAttemptTimeoutMs: FIRST_ATTEMPT_TIMEOUT_MS,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       // Only NVIDIA_API_KEY (+ optional NVIDIA_MODEL) are required now.
       // No database/Redis: the library lives in the browser (localStorage).
@@ -474,6 +482,7 @@ module.exports = async function handler(req, res) {
     async function callWithRetry(chunk) {
       const MAX_ATTEMPTS = 4;
       let lastErr = null;
+      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "700", 10) || 700);
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const wait = cooldownUntil - Date.now();
         if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
@@ -481,10 +490,25 @@ module.exports = async function handler(req, res) {
         if (remaining <= 1500) {
           throw httpError(504, "server time budget reached while waiting out rate limit");
         }
+        // First attempt is capped at ~22s so a timeout leaves room for a
+        // degraded retry; retries may use the full remaining budget.
+        // (Previously the first attempt could eat everything, or the
+        // fixed 25s cap killed calls that would have finished at 30s.)
+        const callTimeout = attempt === 0
+          ? Math.min(remaining - 2000, FIRST_ATTEMPT_TIMEOUT_MS)
+          : remaining - 2000;
         try {
-          return await callNvidia(systemPrompt, chunk.text, chunk.label, remaining - 500);
+          return await callNvidia(systemPrompt, chunk.text, chunk.label, Math.max(3000, callTimeout), tokens);
         } catch (e) {
           lastErr = e;
+          // Slow-model timeout (our AbortController -> 504): retry once
+          // with HALF the output tokens — a shorter generation usually
+          // completes where the long one timed out.
+          if (e.status === 504 && attempt === 0 && deadline - Date.now() > 10000) {
+            tokens = Math.max(250, Math.floor(tokens / 2));
+            console.warn("timeout on " + chunk.label + ", retrying shorter (max_tokens=" + tokens + ")");
+            continue;
+          }
           const retryable = e.status === 429 || e.status === 502 || e.status === 503;
           if (!retryable || attempt === MAX_ATTEMPTS - 1) throw e;
           // Exponential backoff 1s -> 2s -> 4s (+jitter), shared by all workers.
@@ -529,6 +553,9 @@ module.exports = async function handler(req, res) {
       if (firstError.status === 429) {
         throw httpError(429, "NVIDIA rate limit hit (429) even after backoff — wait ~60 seconds, then try again. Smaller files help: very large books send many large chunks per minute.");
       }
+      if (firstError.status === 504) {
+        throw httpError(504, "NVIDIA model was too slow to finish a chunk in time even after a shorter retry (" + firstError.message + "). Try again in a moment, or a smaller file — the free endpoint queues under load.");
+      }
       throw firstError;
     }
     const partial = successes < chunks.length;
@@ -566,13 +593,19 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "ratelimit-fix-2";
+const BUILD_TAG = "slowmodel-fix-3";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
 // Hard budget: always respond before Vercel's 60s maxDuration kills us.
 const REQUEST_BUDGET_MS = Math.max(5000, parseInt(process.env.REQUEST_BUDGET_MS || "48000", 10) || 48000);
-const PER_CALL_TIMEOUT_MS = Math.max(3000, parseInt(process.env.NVIDIA_TIMEOUT_MS || "25000", 10) || 25000);
+// Fallback per-call timeout only (callers normally pass deadline-derived
+// budgets). Was a hard 25s cap — aborted calls that would finish at 30-40s
+// on the slow free endpoint, surfacing as "timed out after 25000ms".
+const PER_CALL_TIMEOUT_MS = Math.max(3000, parseInt(process.env.NVIDIA_TIMEOUT_MS || "45000", 10) || 45000);
+// First attempt per chunk is capped here so a timeout still leaves time
+// for the shorter-output retry inside the same request budget.
+const FIRST_ATTEMPT_TIMEOUT_MS = Math.max(5000, parseInt(process.env.NVIDIA_FIRST_TIMEOUT_MS || "22000", 10) || 22000);
 // NOTE: no `module.exports.config = { api: { bodyParser: false } }` here —
 // that disabled @vercel/node's JSON parsing into req.body and caused the
 // upload POST to hang until the function timed out. Leave helpers on.
