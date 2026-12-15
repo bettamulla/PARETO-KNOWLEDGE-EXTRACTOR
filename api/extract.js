@@ -207,7 +207,35 @@ function chunkText(text, size = 2500, overlap = 200) {
   return chunks;
 }
 
-async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) {
+// Model fallback chain. Why: global existence != account entitlement.
+// google/gemma-3-12b-it exists in the catalog (dummy-key probe: 401) yet
+// the deployed app got NVIDIA 404 "Function ... Not found for account"
+// with the real key — that function simply isn't available to this
+// account. z-ai/glm-5.3-flash IS entitled (it returned 429/timeouts,
+// never 404) but slow. So: try fast free-endpoint models first, skip any
+// that 404/410 for this account (fast failures), fall through to GLM.
+// Set NVIDIA_MODEL to pin a single model and disable the chain.
+// Candidates from live GET /v1/models catalog + free-endpoint lists
+// (checked 2026-12-15): minimax-m3.1-flash (fast), nemotron-3.5-lightning
+// (fast MoE), gemma-3-12b/4b-it, glm-5.3-flash (proven entitled, slow).
+const MODEL_CANDIDATES = process.env.NVIDIA_MODEL
+  ? [process.env.NVIDIA_MODEL]
+  : [
+      "minimaxai/minimax-m3.1-flash",
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "google/gemma-3-12b-it",
+      "google/gemma-3-4b-it",
+      "z-ai/glm-5.3-flash",
+    ];
+// Remember the first model that actually works for this account across
+// warm invocations, so later chunks don't re-pay the 404 probes.
+let workingModel = null;
+function modelChain() {
+  if (!workingModel || !MODEL_CANDIDATES.includes(workingModel)) return MODEL_CANDIDATES;
+  return [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)];
+}
+
+async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw httpError(500, "NVIDIA_API_KEY not set in Vercel environment variables");
@@ -230,13 +258,7 @@ async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) 
         "Authorization": "Bearer " + apiKey,
       },
       body: JSON.stringify({
-        // Configurable so a model retirement is a dashboard env change, not a redeploy.
-        // Model probed live 2026-12-15 (dummy-key: 401=live, 410=retired, 404=nonexistent):
-        // live = google/gemma-3-12b-it (default, fast non-reasoning instruct),
-        // google/gemma-3-4b-it, z-ai/glm-5.3-flash (live but timed out twice at
-        // 700 AND 350 tokens — slow queueing, replaced), nvidia/nemotron-3-ultra-550b-a55b.
-        // Retired (410): most meta/llama-3.x, mistral-7b, phi-4-mini, gpt-oss, glm-5.2.
-        model: process.env.NVIDIA_MODEL || "google/gemma-3-12b-it",
+        model,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: "Process this chunk (" + label + ") from an ebook.\n\nCHUNK:\n" + chunkText },
@@ -267,6 +289,33 @@ async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) 
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Try the chain: on 404 (function not found for this account) or 410
+// (model retired), move to the next candidate — these failures return
+// in well under a second, so falling through costs almost nothing.
+// Timeouts/429/auth propagate immediately (caller retries those).
+async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) {
+  let lastErr = null;
+  for (const model of modelChain()) {
+    try {
+      const out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens);
+      workingModel = model;
+      return out;
+    } catch (e) {
+      lastErr = e;
+      if (e.status === 404 || e.status === 410) {
+        console.warn("model unavailable for this account (" + e.status + "): " + model + " — trying next");
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw httpError(
+    404,
+    "No NVIDIA model available for this account. Tried: " + modelChain().join(", ") +
+      ". Last error: " + (lastErr ? lastErr.message : "none")
+  );
 }
 
 function detectGenre(text) {
@@ -413,7 +462,9 @@ module.exports = async function handler(req, res) {
     send(res, 200, {
       ok: true,
       build: BUILD_TAG,
-      model: process.env.NVIDIA_MODEL || "google/gemma-3-12b-it",
+      model: modelChain()[0],
+      models: modelChain(),
+      workingModel,
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
       firstAttemptTimeoutMs: FIRST_ATTEMPT_TIMEOUT_MS,
@@ -651,7 +702,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "chunked-fix-4";
+const BUILD_TAG = "modelfallback-fix-5";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
