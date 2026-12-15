@@ -2,10 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Pareto Knowledge Extractor</title>
   <style>
-    /* Cull-inspired minimal design */
     :root {
       --bg: #0a0a0f;
       --bg-subtle: #12121a;
@@ -15,264 +14,435 @@
       --accent-hover: #d058b4;
       --card: #1a1a24;
       --border: #2a2a3a;
+      --nav-height: 60px;
+      --safe-area-bottom: env(safe-area-inset-bottom, 0px);
     }
 
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
     body {
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--fg);
       margin: 0;
-      padding: 2rem;
+      padding: 0;
       min-height: 100vh;
       line-height: 1.6;
+      overflow-x: hidden;
     }
 
     .container {
-      max-width: 900px;
+      max-width: 800px;
       margin: 0 auto;
-      padding: 0 1rem;
+      padding: 1.5rem 1rem calc(var(--nav-height) + 2rem + var(--safe-area-bottom));
     }
 
     header {
-      margin-bottom: 3rem;
-      padding-bottom: 2rem;
+      margin-bottom: 2rem;
+      padding-bottom: 1.5rem;
       border-bottom: 1px solid var(--border);
     }
 
     h1 {
-      font-size: 2rem;
-      font-weight: 600;
+      font-size: 1.75rem;
+      font-weight: 700;
       margin: 0 0 0.5rem 0;
       letter-spacing: -0.02em;
     }
 
-    p {
+    .subtitle {
       color: var(--muted);
-      font-size: 1rem;
+      font-size: 0.95rem;
       margin: 0;
     }
 
-    .upload-area {
-      margin: 3rem 0;
+    /* Tabs */
+    .view {
+      display: none;
+      animation: fadeIn 0.2s ease-out;
+    }
+    .view.active {
+      display: block;
     }
 
-    .upload-area label {
-      display: block;
-      margin-bottom: 0.75rem;
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Navigation */
+    nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: calc(var(--nav-height) + var(--safe-area-bottom));
+      background: var(--bg-subtle);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding-bottom: var(--safe-area-bottom);
+      z-index: 100;
+    }
+
+    .nav-item {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.75rem;
       font-weight: 500;
-      color: var(--fg);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      transition: color 0.2s;
+    }
+
+    .nav-item.active {
+      color: var(--accent);
+    }
+
+    .nav-icon {
+      font-size: 1.25rem;
+      margin-bottom: 2px;
+    }
+
+    /* Upload Area */
+    .upload-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .file-input-wrapper {
+      position: relative;
+      margin-bottom: 1.5rem;
     }
 
     .file-input {
       width: 100%;
-      padding: 1rem 1.25rem;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      color: var(--fg);
-      font-size: 1rem;
-      cursor: pointer;
-      transition: border-color 0.2s;
-    }
-
-    .file-input:hover {
-      border-color: var(--muted);
-    }
-
-    .file-input:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-
-    button {
-      padding: 1rem 1.75rem;
-      background: var(--accent);
-      color: white;
-      border: none;
-      border-radius: 6px;
-      font-size: 1rem;
-      font-weight: 500;
-      cursor: pointer;
-      margin-top: 1rem;
-      transition: background 0.2s, transform 0.1s;
-    }
-
-    button:hover {
-      background: var(--accent-hover);
-    }
-
-    button:active {
-      transform: scale(0.98);
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    .status {
-      margin-top: 1.5rem;
-      padding: 1rem 1.25rem;
-      background: var(--bg-subtle);
-      border-radius: 6px;
-      color: var(--muted);
-      font-size: 0.875rem;
-      display: none;
-    }
-
-    .status.visible {
-      display: block;
-    }
-
-    .result {
-      margin-top: 3rem;
-      display: none;
-    }
-
-    .result.visible {
-      display: block;
-    }
-
-    .result h3 {
-      font-size: 1.25rem;
-      margin: 0 0 1rem 0;
-      color: var(--fg);
-    }
-
-    .result pre {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
       padding: 1.5rem;
-      overflow-x: auto;
-      font-size: 0.85rem;
+      background: var(--bg);
+      border: 2px dashed var(--border);
+      border-radius: 8px;
       color: var(--fg);
-      line-height: 1.5;
-    }
-
-    .library {
-      margin-top: 4rem;
-    }
-
-    .library h2 {
-      font-size: 1.5rem;
-      margin: 0 0 1.5rem 0;
-      color: var(--fg);
-    }
-
-    .library-empty {
-      color: var(--muted);
-      padding: 2rem;
       text-align: center;
-    }
-
-    .extraction-item {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 1.5rem;
-      margin-bottom: 1rem;
-      transition: box-shadow 0.2s;
-    }
-
-    .extraction-item:hover {
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    }
-
-    .extraction-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 0.75rem;
-    }
-
-    .extraction-filename {
-      color: var(--muted);
-      font-size: 0.875rem;
-    }
-
-    .extraction-date {
-      color: var(--muted);
-      font-size: 0.875rem;
-    }
-
-    .extaction-action {
-      margin-top: 0.5rem;
-    }
-
-    .extraction-action-btn {
-      display: inline-block;
-      padding: 0.5rem 1rem;
-      background: transparent;
-      color: var(--accent);
-      border: 1px solid var(--accent);
-      border-radius: 4px;
-      font-size: 0.875rem;
       cursor: pointer;
       transition: all 0.2s;
     }
 
-    .extraction-action-btn:hover {
+    .file-input:hover, .file-input:focus {
+      border-color: var(--accent);
+      background: rgba(192, 72, 164, 0.05);
+    }
+
+    input[type="file"] {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      top: 0;
+      left: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    button.primary {
+      width: 100%;
+      padding: 1.125rem;
       background: var(--accent);
       color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+      box-shadow: 0 4px 12px rgba(192, 72, 164, 0.2);
+    }
+
+    button.primary:hover { background: var(--accent-hover); }
+    button.primary:active { transform: scale(0.98); }
+    button.primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    /* Progress & Status */
+    .status-container {
+      margin-top: 1.5rem;
+      display: none;
+    }
+    .status-container.visible { display: block; }
+
+    .progress-bar-bg {
+      height: 6px;
+      background: var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-bottom: 0.75rem;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: var(--accent);
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    .status-text {
+      font-size: 0.875rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* Results */
+    .result-view {
+      display: none;
+      margin-top: 2rem;
+    }
+    .result-view.visible { display: block; }
+
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    .reader-container {
+      background: #fdfdfd; /* Paper color */
+      color: #1a1a1a;
+      border-radius: 8px;
+      padding: 2rem 1.5rem;
+      font-family: "Georgia", serif;
+      line-height: 1.8;
+      font-size: 1.1rem;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      max-height: 70vh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .reader-container h2, .reader-container h3 {
+      font-family: system-ui, sans-serif;
+      margin-top: 1.5rem;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 0.5rem;
+    }
+
+    .reader-container p { margin-bottom: 1.25rem; }
+
+    .reader-container pre {
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      font-family: inherit;
+    }
+
+    /* Library */
+    .library-list {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .library-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .item-info h4 {
+      margin: 0 0 0.25rem 0;
+      font-size: 1.05rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .item-meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .item-actions {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .btn-outline {
+      flex: 1;
+      padding: 0.6rem;
+      background: transparent;
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .btn-outline:hover { background: var(--bg-subtle); border-color: var(--muted); }
+    .btn-accent { border-color: var(--accent); color: var(--accent); }
+    .btn-accent:hover { background: var(--accent); color: white; }
+
+    /* Reader Modal (for viewing saved extractions) */
+    .modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--bg);
+      z-index: 200;
+      display: none;
+      flex-direction: column;
+    }
+
+    .modal.active { display: flex; }
+
+    .modal-header {
+      padding: 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .modal-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem;
+    }
+
+    .close-modal {
+      background: transparent;
+      border: none;
+      color: var(--fg);
+      font-size: 1.5rem;
+      padding: 0.5rem;
+      cursor: pointer;
     }
 
     @media (max-width: 480px) {
-      body { padding: 1rem; }
-      h1 { font-size: 1.75rem; }
-      button { width: 100%; }
-      .file-input { font-size: 0.95rem; }
-      .extraction-item { padding: 1rem; }
+      .container { padding-top: 1rem; }
+      h1 { font-size: 1.5rem; }
+      .reader-container { padding: 1.5rem 1rem; font-size: 1rem; }
+      .item-actions { flex-direction: row; }
     }
   </style>
 </head>
 <body>
+
   <div class="container">
     <header>
-      <h1>Pareto Knowledge Extractor</h1>
-      <p>Upload an ebook (EPUB, TXT or MD) and extract the most valuable 20% of knowledge that provides ~80% of its intellectual value.</p>
+      <h1>Pareto Extractor</h1>
+      <p class="subtitle">Get the 20% that gives you 80% of the value.</p>
     </header>
 
-    <main>
-      <form id="upload-form">
-        <section class="upload-area">
-          <label for="file">Select a file</label>
-          <input type="file" id="file" name="file" accept=".txt,.md,.epub" required class="file-input">
-          <button type="submit">Extract Knowledge</button>
-        </section>
-      </form>
+    <!-- Extract View -->
+    <main id="view-extract" class="view active">
+      <div class="upload-card">
+        <form id="upload-form">
+          <div class="file-input-wrapper">
+            <div class="file-input" id="file-label">
+              <span class="nav-icon">📁</span><br>
+              Tap to select EPUB, TXT, or MD
+            </div>
+            <input type="file" id="file" name="file" accept=".txt,.md,.epub" required>
+          </div>
+          <button type="submit" class="primary" id="submit-btn">Extract Knowledge</button>
+        </form>
 
-      <div class="status" id="status">Processing...</div>
+        <div class="status-container" id="status-container">
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="progress-bar"></div>
+          </div>
+          <div class="status-text" id="status-text">Ready</div>
+        </div>
+      </div>
+
+      <section class="result-view" id="result-view">
+        <div class="result-header">
+          <h3 style="margin:0">Extraction</h3>
+          <button class="btn-outline" style="flex:none; padding: 0.4rem 0.8rem;" id="copy-btn">Copy</button>
+        </div>
+        <div class="reader-container" id="result-content"></div>
+      </section>
     </main>
 
-    <section class="result" id="result">
-
-    </section>
-
-    <section class="library" id="library">
-      <h2>Extraction Library</h2>
-      <p style="color:var(--muted);font-size:0.875rem;margin:0 0 1rem 0;">Saved on this device only (no database).</p>
-      <div id="library-list"></div>
+    <!-- Library View -->
+    <section id="view-library" class="view">
+      <h3 style="margin-top:0">Saved Extractions</h3>
+      <div id="library-list" class="library-list"></div>
     </section>
 
   </div>
 
+  <!-- Reader Modal -->
+  <div class="modal" id="reader-modal">
+    <div class="modal-header">
+      <h3 id="modal-title" style="margin:0; font-size: 1.1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width: 70%;">Title</h3>
+      <button class="close-modal" id="close-modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="reader-container" id="modal-content"></div>
+    </div>
+  </div>
+
+  <nav>
+    <button class="nav-item active" data-target="view-extract">
+      <span class="nav-icon">⚡</span>
+      <span>Extract</span>
+    </button>
+    <button class="nav-item" data-target="view-library">
+      <span class="nav-icon">📚</span>
+      <span>Library</span>
+    </button>
+  </nav>
+
   <script>
-    const form = document.querySelector('form');
-    const fileInput = document.getElementById('file');
-    const status = document.getElementById('status');
-    const result = document.getElementById('result');
-
-    // ---- Client-side library (localStorage; no Neon/Upstash needed) ----
     const LIB_KEY = 'pareto-library-v1';
-    const libraryList = document.getElementById('library-list');
+    
+    // View Switching
+    const navItems = document.querySelectorAll('.nav-item');
+    const views = document.querySelectorAll('.view');
+    
+    navItems.forEach(item => {
+      item.addEventListener('click', () => {
+        const target = item.dataset.target;
+        navItems.forEach(n => n.classList.remove('active'));
+        item.classList.add('active');
+        
+        views.forEach(v => {
+          v.classList.toggle('active', v.id === target);
+        });
+        
+        if (target === 'view-library') renderLibrary();
+      });
+    });
 
-    function escapeHtml(s) {
-      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
+    // File selection UI feedback
+    const fileInput = document.getElementById('file');
+    const fileLabel = document.getElementById('file-label');
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length) {
+        fileLabel.innerHTML = '📄<br>' + fileInput.files[0].name;
+        fileLabel.style.borderColor = 'var(--accent)';
+      }
+    });
 
+    // Library Functions
     function loadLibrary() {
       try { return JSON.parse(localStorage.getItem(LIB_KEY)) || []; } catch (e) { return []; }
     }
@@ -280,108 +450,104 @@
     function saveToLibrary(entry) {
       let items = loadLibrary().filter(i => i.filename !== entry.filename);
       items.unshift(entry);
-      items = items.slice(0, 20);
+      items = items.slice(0, 30);
       try {
         localStorage.setItem(LIB_KEY, JSON.stringify(items));
       } catch (e) {
-        // Quota exceeded: keep only the newest 5, then give up silently.
         try { localStorage.setItem(LIB_KEY, JSON.stringify(items.slice(0, 5))); } catch (e2) {}
       }
-      renderLibrary();
     }
 
     function renderLibrary() {
+      const list = document.getElementById('library-list');
       const items = loadLibrary();
+      
       if (!items.length) {
-        libraryList.innerHTML = '<p class="library-empty">No extractions saved yet. Extract a book above and it will appear here.</p>';
+        list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>';
         return;
       }
-      libraryList.innerHTML = items.map((item, idx) => `
-        <div class="extraction-item">
-          <div class="extraction-meta">
-            <span class="extraction-filename">${escapeHtml(item.filename)}${item.genre ? ' · ' + escapeHtml(item.genre) : ''}</span>
-            <span class="extraction-date">${new Date(item.createdAt).toLocaleDateString()}</span>
+      
+      list.innerHTML = items.map((item, idx) => `
+        <div class="library-item">
+          <div class="item-info">
+            <h4>${escapeHtml(item.filename)}</h4>
+            <div class="item-meta">${item.genre || 'Book'} · ${new Date(item.createdAt).toLocaleDateString()}</div>
           </div>
-          <div class="extaction-action">
-            <button type="button" class="extraction-action-btn" data-view="${idx}">View</button>
-            <button type="button" class="extraction-action-btn" data-del="${idx}">Delete</button>
+          <div class="item-actions">
+            <button class="btn-outline btn-accent" onclick="openReader(${idx})">Read</button>
+            <button class="btn-outline" onclick="deleteItem(${idx})">Delete</button>
           </div>
-        </div>`).join('');
-      libraryList.querySelectorAll('[data-view]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const item = loadLibrary()[Number(btn.dataset.view)];
-          if (!item) return;
-          result.innerHTML = '<h3>Extracted Knowledge:</h3><pre>' + escapeHtml(item.text) + '</pre>';
-          result.classList.add('visible');
-          result.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-      });
-      libraryList.querySelectorAll('[data-del]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const itemsNow = loadLibrary();
-          itemsNow.splice(Number(btn.dataset.del), 1);
-          try { localStorage.setItem(LIB_KEY, JSON.stringify(itemsNow)); } catch (e) {}
-          renderLibrary();
-        });
-      });
+        </div>
+      `).join('');
     }
 
-    renderLibrary();
+    function deleteItem(idx) {
+      if (!confirm('Delete this extraction?')) return;
+      const items = loadLibrary();
+      items.splice(idx, 1);
+      localStorage.setItem(LIB_KEY, JSON.stringify(items));
+      renderLibrary();
+    }
+
+    // Reader Modal
+    const modal = document.getElementById('reader-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalContent = document.getElementById('modal-content');
+    
+    window.openReader = function(idx) {
+      const items = loadLibrary();
+      const item = items[idx];
+      if (!item) return;
+      
+      modalTitle.textContent = item.filename;
+      modalContent.innerHTML = formatContent(item.text);
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+    };
+
+    document.getElementById('close-modal').addEventListener('click', () => {
+      modal.classList.remove('active');
+      document.body.style.overflow = '';
+    });
+
+    // Formatting & Helpers
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    
+    function formatContent(text) {
+      // Basic markdown-like formatting for better reader view
+      return text.split('\n').map(line => {
+        if (line.startsWith('### ')) return `<h3>${escapeHtml(line.slice(4))}</h3>`;
+        if (line.startsWith('## ')) return `<h2>${escapeHtml(line.slice(3))}</h2>`;
+        if (line.startsWith('# ')) return `<h1>${escapeHtml(line.slice(2))}</h1>`;
+        if (line.trim() === '') return '<br>';
+        return `<p>${escapeHtml(line)}</p>`;
+      }).join('');
+    }
+
+    // Form Submission
+    const form = document.getElementById('upload-form');
+    const submitBtn = document.getElementById('submit-btn');
+    const statusContainer = document.getElementById('status-container');
+    const progressBar = document.getElementById('progress-bar');
+    const statusText = document.getElementById('status-text');
+    const resultView = document.getElementById('result-view');
+    const resultContent = document.getElementById('result-content');
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const file = fileInput.files[0];
+      if (!file) return;
 
-      if (!file) {
-        alert('Please select a file first');
-        return;
-      }
-
-      status.classList.add('visible');
-      result.classList.remove('visible');
-      const btn = form.querySelector('button');
-      btn.disabled = true;
-      btn.textContent = 'Processing...';
-
-      // Elapsed timer + progress so a long run doesn't look frozen.
-      // Each section is its own request (~seconds each), so a big book
-      // takes a few minutes total but always makes visible progress.
-      const t0 = Date.now();
-      let progressMsg = 'Processing...';
-      const tick = () => { status.textContent = progressMsg + ' (' + Math.round((Date.now() - t0) / 1000) + 's elapsed)'; };
-      tick();
-      const timer = setInterval(tick, 1000);
-      const stopTimer = () => clearInterval(timer);
-
-      // One JSON+base64 POST. Throws Error (with .status) on server error
-      // or non-JSON platform error pages, so callers can react per-section.
-      async function postJson(payload) {
-        const response = await fetch('/api/extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const rawText = await response.text();
-        let data;
-        try {
-          data = JSON.parse(rawText);
-        } catch (e) {
-          const err = new Error('Server returned HTTP ' + response.status + ' (not JSON): ' + rawText.slice(0, 300));
-          err.status = response.status;
-          throw err;
-        }
-        if (data.error) {
-          const err = new Error(data.error);
-          err.status = response.status;
-          throw err;
-        }
-        return data;
-      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Preparing...';
+      statusContainer.classList.add('visible');
+      progressBar.style.width = '5%';
+      statusText.textContent = 'Reading file...';
+      resultView.classList.remove('visible');
 
       try {
-        // Send as JSON + base64: reliable through Vercel's body handling,
-        // unlike multipart streaming inside serverless functions.
-        // (Request-body limit ~4.5MB keeps this to smaller ebooks.)
         const bytes = new Uint8Array(await file.arrayBuffer());
         let binary = '';
         const CH = 0x8000;
@@ -391,56 +557,73 @@
         const contentBase64 = btoa(binary);
         const base = { filename: file.name, contentBase64 };
 
-        // 1) Probe: how many sections is this book?
-        progressMsg = 'Processing...';
-        const probe = await postJson({ ...base, probe: true });
+        // 1) Probe
+        statusText.textContent = 'Analyzing book...';
+        progressBar.style.width = '10%';
+        const probeResp = await fetch('/api/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...base, probe: true })
+        });
+        const probe = await probeResp.json();
+        if (probe.error) throw new Error(probe.error);
+        
         const total = probe.chunks || 1;
         const genre = probe.genre || '';
-
-        // 2) Fetch sections SEQUENTIALLY — one request (one full 60s
-        //    function budget) per section. Render + save after each, so
-        //    progress is visible and nothing is lost if you close the tab.
         const parts = [];
-        let processed = 0;
-        let fatal = null;
+        
+        // 2) Extraction loop
         for (let idx = 0; idx < total; idx++) {
-          progressMsg = 'Extracting section ' + (idx + 1) + ' of ' + total + '...';
-          tick();
-          try {
-            const d = await postJson({ ...base, chunkIndex: idx });
-            parts.push(d.text || '');
-            processed++;
-          } catch (e) {
-            console.error('Section ' + (idx + 1) + ' failed:', e);
-            parts.push('### Section ' + (idx + 1) + ' of ' + total + '\n\n_(skipped: ' + e.message + ')_');
-            if (e.status === 401 || e.status === 404) { fatal = e; break; }
+          const p = Math.round(10 + (idx / total) * 85);
+          progressBar.style.width = p + '%';
+          statusText.textContent = `Extracting section ${idx + 1} of ${total}...`;
+          
+          const resp = await fetch('/api/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...base, chunkIndex: idx })
+          });
+          const data = await resp.json();
+          if (data.error) {
+            parts.push(`### Section ${idx+1}\n\n(Error: ${data.error})`);
+          } else {
+            parts.push(data.text || '');
           }
-          const partialText = parts.join('\n\n');
-          result.innerHTML = '<h3>Extracted Knowledge:</h3><p style="color:var(--muted)">Section ' + processed + ' of ' + total + ' done — continuing…' + '</p><pre>' + escapeHtml(partialText) + '</pre>';
-          result.classList.add('visible');
-          saveToLibrary({ filename: file.name, text: partialText, genre, createdAt: Date.now() });
+          
+          // Incremental update
+          const currentText = parts.join('\n\n');
+          resultContent.innerHTML = formatContent(currentText);
+          resultView.classList.add('visible');
+          
+          // Save progress so far
+          saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now() });
         }
-        if (fatal && processed === 0) throw fatal;
 
-        stopTimer();
-        const doneText = parts.join('\n\n');
-        const partialNote = processed < total
-          ? '<p style="color:var(--muted)">Note: processed ' + processed + ' of ' + total + ' sections — failed sections are marked "skipped" in the text.</p>'
-          : '';
-        result.innerHTML = '<h3>Extracted Knowledge:</h3>' + partialNote + '<pre>' + escapeHtml(doneText) + '</pre>';
-        result.classList.add('visible');
-        saveToLibrary({ filename: file.name, text: doneText, genre, createdAt: Date.now() });
-        status.classList.remove('visible');
-        btn.disabled = false;
-        btn.textContent = 'Extract Knowledge';
+        progressBar.style.width = '100%';
+        statusText.textContent = 'Extraction complete!';
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Extract Knowledge';
+        
+        setTimeout(() => {
+          statusContainer.classList.remove('visible');
+        }, 3000);
+
       } catch (err) {
-        stopTimer();
-        console.error('Error:', err);
-        alert('Error processing your request: ' + err.message);
-        status.classList.remove('visible');
-        btn.disabled = false;
-        btn.textContent = 'Extract Knowledge';
+        console.error(err);
+        alert('Error: ' + err.message);
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Extract Knowledge';
+        statusText.textContent = 'Failed';
       }
+    });
+
+    document.getElementById('copy-btn').addEventListener('click', () => {
+      const text = resultContent.innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        const oldText = document.getElementById('copy-btn').textContent;
+        document.getElementById('copy-btn').textContent = 'Copied!';
+        setTimeout(() => { document.getElementById('copy-btn').textContent = oldText; }, 2000);
+      });
     });
   </script>
 </body>
