@@ -48,6 +48,25 @@ function parseMultipartBuffer(buf, contentType) {
   throw httpError(400, "No file part found in multipart body");
 }
 
+// JSON+base64 upload path (used by the deployed frontend).
+// Avoids multipart streaming entirely — the fragile part on serverless
+// platforms, where the runtime may pre-consume the request stream.
+async function readJsonUpload(req) {
+  let obj = req.body;
+  if (Buffer.isBuffer(obj)) obj = JSON.parse(obj.toString("utf-8"));
+  else if (typeof obj === "string" && obj.trim()) obj = JSON.parse(obj);
+  if (!obj || typeof obj !== "object") {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    obj = JSON.parse(Buffer.concat(chunks).toString("utf-8") || "{}");
+  }
+  const b64 = obj.contentBase64 || obj.fileBase64 || "";
+  if (!b64) throw httpError(400, "JSON upload missing contentBase64 field");
+  const data = Buffer.from(b64, "base64");
+  if (data.length > 10 * 1024 * 1024) throw httpError(413, "File too large (max 10MB)");
+  return { name: obj.filename || obj.name || "uploaded file", data };
+}
+
 async function readUpload(req) {
   const contentType = req.headers["content-type"] || "";
   // Platform pre-read the body (common on Vercel): parse the Buffer directly.
@@ -329,7 +348,9 @@ async function extractEpubBook(epubBuffer) {
     const book = await parseEpub(epubBuffer);
     return {
       text: book.sections.map((s) => s.text).join("\n\n"),
-      chunks: chunkBook(book),
+      // Larger chunks than the 2500-word default: fewer LLM calls, so a
+      // full book can finish inside the 60s serverless limit.
+      chunks: chunkBook(book, { targetWords: 4000, maxWords: 5000 }),
       book: { ...book.metadata, sections: book.sections.length, words: book.wordCount, warnings: book.warnings },
     };
   } catch (e) {
@@ -373,8 +394,9 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    // 1. Read upload (Busboy handles multipart parsing)
-    const file = await readUpload(req);
+    // 1. Read upload: JSON+base64 (frontend/deployed) or multipart fallback
+    const ct = (req.headers["content-type"] || "").toLowerCase();
+    const file = ct.includes("application/json") ? await readJsonUpload(req) : await readUpload(req);
     const extension = file.name.split(".").pop()?.toLowerCase() || "";
 
     // 2. Extract text based on file type
@@ -447,3 +469,6 @@ module.exports = async function handler(req, res) {
     }
   }
 };
+
+// See index.js: keep the raw stream for Busboy / manual JSON reads.
+module.exports.config = { api: { bodyParser: false } };

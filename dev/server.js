@@ -995,6 +995,22 @@ function httpError(status, message) {
 function readUpload(req) {
   return new Promise((resolve, reject) => {
     const type = req.headers["content-type"] || "";
+    if (type.includes("application/json")) {
+      const parts = [];
+      req.on("data", (d) => parts.push(d));
+      req.on("end", () => {
+        try {
+          const obj = JSON.parse(Buffer.concat(parts).toString("utf-8") || "{}");
+          const b64 = obj.contentBase64 || obj.fileBase64 || "";
+          if (!b64) return reject(httpError(400, "JSON upload missing contentBase64 field."));
+          resolve({ name: obj.filename || obj.name || "uploaded file", data: Buffer.from(b64, "base64") });
+        } catch (e) {
+          reject(httpError(400, "Invalid JSON upload: " + e.message));
+        }
+      });
+      req.on("error", reject);
+      return;
+    }
     if (!type.includes("multipart/form-data")) {
       return reject(httpError(400, "Expected a multipart/form-data upload."));
     }

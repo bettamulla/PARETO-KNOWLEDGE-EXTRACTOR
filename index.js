@@ -39,3 +39,6 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.default = handler;
+// Keep the request stream untouched by platform body parsing so both the
+// JSON path and the Busboy multipart fallback in api/extract.js work.
+module.exports.config = { api: { bodyParser: false } };

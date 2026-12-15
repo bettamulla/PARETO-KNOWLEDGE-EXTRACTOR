@@ -343,16 +343,31 @@
       btn.disabled = true;
       btn.textContent = 'Processing...';
 
-      const formData = new FormData();
-      formData.append('file', file);
-
       try {
+        // Send as JSON + base64: reliable through Vercel's body handling,
+        // unlike multipart streaming inside serverless functions.
+        // (Request-body limit ~4.5MB keeps this to smaller ebooks.)
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        const CH = 0x8000;
+        for (let i = 0; i < bytes.length; i += CH) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+        }
         const response = await fetch('/api/extract', {
           method: 'POST',
-          body: formData
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, contentBase64: btoa(binary) })
         });
 
-        const data = await response.json();
+        // Read as text first: if the platform returns a non-JSON error page
+        // (timeout/crash), show that text instead of a JSON parse error.
+        const rawText = await response.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch (e) {
+          throw new Error('Server returned HTTP ' + response.status + ' (not JSON): ' + rawText.slice(0, 300));
+        }
 
         if (data.error) {
           alert('Error: ' + data.error);
