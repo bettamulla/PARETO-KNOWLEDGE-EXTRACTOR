@@ -235,7 +235,27 @@ function modelChain() {
   return [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)];
 }
 
-async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens) {
+// Reasoning models share one max_tokens budget for hidden thinking +
+// visible answer (buffered docs: GLM-5.3-Flash, Nemotron-3.5-Lightning).
+// If thinking eats the whole budget, the API returns 200 with EMPTY
+// content and finish_reason "length" — exactly the
+// "(No response from NVIDIA API)" sections seen in production.
+// Minimize thinking per model using each vendor's documented knob:
+// - Nemotron-3.5-Lightning: chat_template_kwargs.enable_thinking=false
+// - GLM-5.3-Flash: reasoning cannot be off; effort defaults to max -> low
+// - MiniMax-M3.1-Flash: always thinks; reasoning_effort max -> low
+// (callNvidia retries once WITHOUT extras if a model 400s on them.)
+function modelExtras(model) {
+  if (model.includes("nemotron-3.5-lightning")) {
+    return { chat_template_kwargs: { enable_thinking: false } };
+  }
+  if (model.includes("glm-5.3-flash") || model.includes("minimax-m3.1-flash")) {
+    return { reasoning_effort: "low" };
+  }
+  return {};
+}
+
+async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, useExtras = true) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw httpError(500, "NVIDIA_API_KEY not set in Vercel environment variables");
@@ -246,7 +266,11 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
   // 26-40s (slow queue on the free endpoint) — hence the user-visible
   // "timed out after 25000ms". Now the caller's remaining budget rules.
   const budget = Math.max(3000, timeoutMs || PER_CALL_TIMEOUT_MS);
-  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "700", 10) || 700);
+  // 2000 default (was 700): reasoning tokens share this budget, so a
+  // reasoning model needs headroom to think AND still answer. callWithRetry
+  // doubles it (up to 4096) if a call comes back with empty content.
+  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "2000", 10) || 2000);
+  const extra = useExtras ? modelExtras(model) : {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budget);
   try {
@@ -255,31 +279,91 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + apiKey,
+        Accept: "text/event-stream",
+        Authorization: "Bearer " + apiKey,
       },
       body: JSON.stringify({
         model,
+        stream: true,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: "Process this chunk (" + label + ") from an ebook.\n\nCHUNK:\n" + chunkText },
         ],
         temperature: 0.3,
-        // Shorter output = much faster generation = fits the 60s budget.
-        // 700 default (was 1000): at free-tier speeds 1000 tokens alone
-        // could take >25s; callWithRetry halves this again on timeout.
         max_tokens: tokens,
+        ...extra,
       }),
     });
 
     if (!response.ok) {
       const errText = await response.text();
-      // Preserve the real status (401 auth, 429 rate limit, 5xx...) so the
-      // caller can retry throttling correctly and the UI shows the truth.
+      // Preserve the real status (401 auth, 429 rate limit, 404 entitlement, 5xx...)
       throw httpError(response.status, "NVIDIA API error " + response.status + ": " + errText.substring(0, 200));
     }
 
+    const contentType = (response.headers && typeof response.headers.get === "function" && response.headers.get("content-type")) || "";
+
+    // Streaming path: collect visible content as it arrives. If the call
+    // times out mid-stream, whatever already arrived is KEPT (marked
+    // truncated) instead of being thrown away by the abort — previously
+    // a slow-but-productive model lost everything to the timeout.
+    if (response.body && typeof response.body.getReader === "function" && contentType.includes("text/event-stream")) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let accumulated = "";
+      let reasoningChars = 0;
+      let finishReason = null;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (payload === "[DONE]" || !payload) continue;
+            try {
+              const j = JSON.parse(payload);
+              const ch = j.choices && j.choices[0];
+              if (!ch) continue;
+              if (ch.delta && typeof ch.delta.content === "string") accumulated += ch.delta.content;
+              if (ch.delta && ch.delta.reasoning_content) reasoningChars += String(ch.delta.reasoning_content).length;
+              if (ch.finish_reason) finishReason = ch.finish_reason;
+            } catch (e) { /* malformed/partial SSE line: ignore */ }
+          }
+        }
+      } catch (readErr) {
+        if (readErr.name === "AbortError" || controller.signal.aborted) {
+          if (accumulated.trim().length >= 120) {
+            console.warn("timeout on " + label + " (" + model + "): keeping " + accumulated.length + " streamed chars");
+            return accumulated + "\n\n_(truncated: model timed out; partial output kept)_";
+          }
+          throw httpError(504, "NVIDIA call timed out after " + budget + "ms for chunk: " + label + " (model " + model + ", no readable output streamed)");
+        }
+        throw readErr;
+      }
+      if (!accumulated.trim()) {
+        const e = httpError(502, "NVIDIA returned empty content (model " + model + ", finish_reason=" + (finishReason || "?") + ", reasoning_chars=" + reasoningChars + ", max_tokens=" + tokens + ")");
+        e.emptyContent = true;
+        throw e;
+      }
+      return accumulated;
+    }
+
+    // Non-streaming fallback (provider ignored stream:true).
     const data = await response.json();
-    return data.choices[0]?.message?.content || "(No response from NVIDIA API)";
+    const content = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : "";
+    if (!content || !String(content).trim()) {
+      const fr = data.choices && data.choices[0] ? data.choices[0].finish_reason : "?";
+      const e = httpError(502, "NVIDIA returned empty content (model " + model + ", finish_reason=" + fr + ", max_tokens=" + tokens + ")");
+      e.emptyContent = true;
+      throw e;
+    }
+    return content;
   } catch (err) {
     if (err.status) throw err;
     if (err.name === "AbortError") {
@@ -299,7 +383,19 @@ async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) 
   let lastErr = null;
   for (const model of modelChain()) {
     try {
-      const out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens);
+      let out;
+      try {
+        out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, true);
+      } catch (e) {
+        // If a model rejects the reasoning-minimization extras (400),
+        // retry the SAME model once without them rather than giving up.
+        if (e.status === 400 && Object.keys(modelExtras(model)).length) {
+          console.warn("model rejected reasoning extras (" + model + "), retrying plain: " + e.message);
+          out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, false);
+        } else {
+          throw e;
+        }
+      }
       workingModel = model;
       return out;
     } catch (e) {
@@ -467,7 +563,7 @@ module.exports = async function handler(req, res) {
       workingModel,
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
-      firstAttemptTimeoutMs: FIRST_ATTEMPT_TIMEOUT_MS,
+      maxTokensDefault: 2000,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       // Only NVIDIA_API_KEY (+ optional NVIDIA_MODEL) are required now.
       // No database/Redis: the library lives in the browser (localStorage).
@@ -561,7 +657,7 @@ module.exports = async function handler(req, res) {
     async function callWithRetry(chunk) {
       const MAX_ATTEMPTS = 4;
       let lastErr = null;
-      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "700", 10) || 700);
+      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "2000", 10) || 2000);
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const wait = cooldownUntil - Date.now();
         if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
@@ -569,25 +665,24 @@ module.exports = async function handler(req, res) {
         if (remaining <= 1500) {
           throw httpError(504, "server time budget reached while waiting out rate limit");
         }
-        // First attempt is capped at ~22s so a timeout leaves room for a
-        // degraded retry; retries may use the full remaining budget.
-        // (Previously the first attempt could eat everything, or the
-        // fixed 25s cap killed calls that would have finished at 30s.)
-        const callTimeout = attempt === 0
-          ? Math.min(remaining - 2000, FIRST_ATTEMPT_TIMEOUT_MS)
-          : remaining - 2000;
+        // Every attempt may use the full remaining budget. Slow is fine
+        // (owner's call) — the old 22s first-attempt cap + half-token
+        // retry aborted chunks the model would have finished, and
+        // streaming now salvages partial output on a genuine timeout.
+        const callTimeout = remaining - 2000;
         try {
           return await callNvidia(systemPrompt, chunk.text, chunk.label, Math.max(3000, callTimeout), tokens);
         } catch (e) {
           lastErr = e;
-          // Slow-model timeout (our AbortController -> 504): retry once
-          // with HALF the output tokens — a shorter generation usually
-          // completes where the long one timed out.
-          if (e.status === 504 && attempt === 0 && deadline - Date.now() > 10000) {
-            tokens = Math.max(250, Math.floor(tokens / 2));
-            console.warn("timeout on " + chunk.label + ", retrying shorter (max_tokens=" + tokens + ")");
+          // Empty content = reasoning ate the token budget
+          // (finish_reason "length"). Retry with DOUBLE the tokens so
+          // thinking + answer both fit, if time remains.
+          if (e.emptyContent && tokens < 4096 && deadline - Date.now() > 10000) {
+            tokens = Math.min(4096, tokens * 2);
+            console.warn("empty content on " + chunk.label + ", retrying with max_tokens=" + tokens);
             continue;
           }
+          if (e.status === 504) throw e; // streamed partial (if any) already salvaged in callNvidiaOnce
           const retryable = e.status === 429 || e.status === 502 || e.status === 503;
           if (!retryable || attempt === MAX_ATTEMPTS - 1) throw e;
           // Exponential backoff 1s -> 2s -> 4s (+jitter), shared by all workers.
@@ -663,7 +758,7 @@ module.exports = async function handler(req, res) {
         throw httpError(429, "NVIDIA rate limit hit (429) even after backoff — wait ~60 seconds, then try again. Smaller files help: very large books send many large chunks per minute.");
       }
       if (firstError.status === 504) {
-        throw httpError(504, "NVIDIA model was too slow to finish a chunk in time even after a shorter retry (" + firstError.message + "). Try again in a moment, or a smaller file — the free endpoint queues under load.");
+        throw httpError(504, "NVIDIA model produced no readable output within the time budget (" + firstError.message + "). Try again in a moment — the free endpoint queues under load.");
       }
       throw firstError;
     }
@@ -702,7 +797,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "modelfallback-fix-5";
+const BUILD_TAG = "reasoning-fix-6";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
@@ -712,9 +807,9 @@ const REQUEST_BUDGET_MS = Math.max(5000, parseInt(process.env.REQUEST_BUDGET_MS 
 // budgets). Was a hard 25s cap — aborted calls that would finish at 30-40s
 // on the slow free endpoint, surfacing as "timed out after 25000ms".
 const PER_CALL_TIMEOUT_MS = Math.max(3000, parseInt(process.env.NVIDIA_TIMEOUT_MS || "45000", 10) || 45000);
-// First attempt per chunk is capped here so a timeout still leaves time
-// for the shorter-output retry inside the same request budget.
-const FIRST_ATTEMPT_TIMEOUT_MS = Math.max(5000, parseInt(process.env.NVIDIA_FIRST_TIMEOUT_MS || "22000", 10) || 22000);
+// No first-attempt cap anymore: slow-but-correct beats fast-and-empty.
+// callWithRetry gives every attempt the full remaining budget; streaming
+// salvages partial output if a call genuinely runs out of time.
 // NOTE: no `module.exports.config = { api: { bodyParser: false } }` here —
 // that disabled @vercel/node's JSON parsing into req.body and caused the
 // upload POST to hang until the function timed out. Leave helpers on.
