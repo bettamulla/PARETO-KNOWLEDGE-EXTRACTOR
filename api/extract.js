@@ -286,7 +286,7 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
   // 900 default: reasoning tokens share this budget, so a reasoning
   // reasoning model needs headroom to think AND still answer. callWithRetry
   // doubles it (up to 4096) if a call comes back with empty content.
-  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "900", 10) || 900);
+  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "650", 10) || 650);
   const extra = useExtras ? modelExtras(model) : {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budget);
@@ -848,7 +848,7 @@ module.exports = async function handler(req, res) {
       workingModel,
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
-      maxTokensDefault: 900,
+      maxTokensDefault: 650,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       hasDatabaseUrl: !!databaseUrl(),
       authConfigured: supabaseAuthConfigured(),
@@ -902,7 +902,7 @@ module.exports = async function handler(req, res) {
     //    fragments leaking into otherwise monolingual output)
     const systemPrompt = buildSystemPrompt(gi) +
       "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
-      "\n\nBREVITY: Be concise — a tight extraction of roughly 250-350 words for this chunk. Prefer the vital points over completeness; finish cleanly rather than trailing off.";
+      "\n\nDENSITY: The final extraction must total only about 15-20% of the book. For this chunk, output ONLY the highest-value points as tight bullets, roughly 120-180 words total. Skip generic core-message summaries and repetition of the framework; prefer sharp, specific takeaways a reader cannot get elsewhere.";
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 
@@ -946,7 +946,7 @@ module.exports = async function handler(req, res) {
     async function callWithRetry(chunk) {
       const MAX_ATTEMPTS = 4;
       let lastErr = null;
-      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "900", 10) || 900);
+      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "650", 10) || 650);
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const wait = cooldownUntil - Date.now();
         if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
@@ -1086,7 +1086,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "partial-fix-2";
+const BUILD_TAG = "density-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);

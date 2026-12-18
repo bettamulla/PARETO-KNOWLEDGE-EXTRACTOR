@@ -478,6 +478,7 @@
           <h3 style="margin:0">Extraction</h3>
           <button class="btn-outline" style="flex:none; padding: 0.4rem 0.8rem;" id="copy-btn">Copy</button>
         </div>
+        <p class="item-meta" id="result-meta" style="margin:-0.5rem 0 1rem 0;"></p>
         <div class="reader-container" id="result-content"></div>
       </section>
     </main>
@@ -913,6 +914,8 @@
     const statusText = document.getElementById('status-text');
     const resultView = document.getElementById('result-view');
     const resultContent = document.getElementById('result-content');
+    const resultMeta = document.getElementById('result-meta');
+    const countWords = (t) => (String(t).match(/\S+/g) || []).length;
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -943,6 +946,8 @@
 
         const total = probe.chunks || 1;
         const genre = probe.genre || '';
+        const bookWords = probe.wordCount || 0;
+        resultMeta.textContent = '';
         const parts = [];
         let doneCount = 0;
         let fatal = null;
@@ -986,6 +991,10 @@
           const currentText = parts.join('\n\n');
           resultContent.innerHTML = formatContent(currentText);
           resultView.classList.add('visible');
+          const cw = countWords(currentText);
+          resultMeta.textContent = bookWords
+            ? `${cw.toLocaleString()} words · ~${Math.round((cw / bookWords) * 1000) / 10}% of book`
+            : `${cw.toLocaleString()} words`;
 
           // Save progress so far
           saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
@@ -1002,7 +1011,10 @@
         }
 
         progressBar.style.width = '100%';
-        statusText.textContent = 'Extraction complete!';
+        const finalWords = countWords(parts.join('\n\n'));
+        statusText.textContent = bookWords
+          ? `Extraction complete — ${finalWords.toLocaleString()} words (~${Math.round((finalWords / bookWords) * 1000) / 10}% of book).`
+          : 'Extraction complete!';
         submitBtn.disabled = false;
         submitBtn.textContent = 'Extract Knowledge';
         
