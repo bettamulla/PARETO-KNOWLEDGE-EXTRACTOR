@@ -410,7 +410,8 @@
       border-bottom: 1px solid var(--line);
     }
     .reader-container p { margin-bottom: 1.5rem; }
-    .reader-container ul { margin: 0 0 1.5rem 1.4rem; padding: 0; }
+    .reader-container ul { margin: 0 0 1.5rem; padding-left: 1.4rem; }
+    .reader-container ol { margin: 0 0 1.5rem; padding-left: 1.4rem; }
     .reader-container li { margin-bottom: 0.65rem; }
     .reader-container blockquote {
       border-left: 3px solid var(--ink); margin: 1.5rem 0; padding-left: 1rem;
@@ -499,6 +500,21 @@
       color: var(--muted); font-size: 0.75rem; letter-spacing: 0.02em; line-height: 1.4;
     }
     #genre-label { margin-top: 0.6rem; }
+
+    /* ============ Queue list (Distil-inspired) ============ */
+    .queue-list { display: none; }
+    .queue-list:has(.queue-item) { display: block; margin: 0.75rem 0; }
+    .queue-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
+      padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 2px;
+      font-size: 0.9rem; margin-bottom: 0.4rem;
+    }
+    .queue-item button { flex: none; padding: 0.15rem 0.6rem; font-size: 0.85rem; }
+    /* Distil-inspired result header treatment */
+    .result-header h3 {
+      font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--accent);
+    }
   </style>
 </head>
 <body>
@@ -519,7 +535,7 @@
               <span class="nav-icon">📁</span><br>
               Tap to select EPUB, PDF, MOBI, or TXT
             </div>
-            <input type="file" id="file" name="file" accept=".txt,.md,.epub,.pdf,.mobi,.azw3,.azw,.prc,.docx,.html,.htm,.xhtml,.rtf,.fb2" required>
+            <input type="file" id="file" name="file" multiple accept=".txt,.md,.epub,.pdf,.mobi,.azw3,.azw,.prc,.docx,.html,.htm,.xhtml,.rtf,.fb2" required>
           </div>
           <button type="submit" class="primary" id="submit-btn">Extract Knowledge</button>
           <button type="button" class="btn-outline" id="cancel-btn" style="display:none;margin-left:8px">Cancel</button>
@@ -532,6 +548,7 @@
           <div class="status-text" id="status-text">Ready</div>
           <span class="genre-chip" id="genre-label" style="display:none"></span>
         </div>
+        <div id="queue-list" class="queue-list"></div>
         <button type="button" class="btn-outline" id="clear-queue-btn" style="display:none">Clear queue</button>
       </div>
 
@@ -1068,6 +1085,7 @@
       statusText.textContent = 'Extraction cancelled';
       cancelBtn.style.display = 'none';
       extractionQueue.length = 0;
+      renderQueue();
       const clearQueueBtn = document.getElementById('clear-queue-btn');
       if (clearQueueBtn) clearQueueBtn.style.display = 'none';
     }
@@ -1095,7 +1113,56 @@
       extractionQueue.length = 0;
       clearQueueBtn.style.display = 'none';
       statusText.textContent = 'Queue cleared';
+      renderQueue();
     });
+
+    // --- queue list rendering ---------------------------------------------
+    function updateQueueStatus() {
+      if (extractionQueue.length === 0) {
+        statusText.textContent = 'Ready';
+        return;
+      }
+      const names = extractionQueue.map((f) => f.name).join(', ');
+      statusText.textContent = 'Queued: ' + names + ' (' + extractionQueue.length + ' pending)';
+    }
+
+    function renderQueue() {
+      const el = document.getElementById('queue-list');
+      el.innerHTML = '';
+      extractionQueue.forEach((f) => {
+        const li = document.createElement('div');
+        li.className = 'queue-item';
+        const span = document.createElement('span');
+        span.textContent = f.name;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-outline';
+        btn.style.padding = '0.15rem 0.6rem';
+        btn.textContent = '×';
+        btn.addEventListener('click', () => {
+          const i = extractionQueue.indexOf(f);
+          if (i >= 0) extractionQueue.splice(i, 1);
+          renderQueue();
+          updateQueueStatus();
+        });
+        li.append(span, btn);
+        el.appendChild(li);
+      });
+    }
+
+    // Try to queue the given files (max 5). Returns false if the queue
+    // would overflow.
+    function enqueueFiles(files) {
+      if (extractionQueue.length + files.length > 5) {
+        statusText.textContent = 'Queue is full (max 5)';
+        return false;
+      }
+      files.forEach((f) => extractionQueue.push(f));
+      renderQueue();
+      if (extractionQueue.length > 0) clearQueueBtn.style.display = 'inline-block';
+      updateQueueStatus();
+      return true;
+    }
 
     async function runExtraction(file) {
       extractionCancelled = false;
@@ -1293,27 +1360,24 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const file = fileInput.files[0];
-      if (!file) return;
+      const files = Array.from(fileInput.files || []);
+      if (!files.length) return;
       if (extractionRunning) {
-        // Queue this file and run it after the current extraction.
-        if (extractionQueue.length >= 5) {
-          statusText.textContent = 'Queue is full (max 5)';
-          return;
-        }
-        extractionQueue.push(file);
-        const names = extractionQueue.map((f) => f.name).join(', ');
-        statusText.textContent = 'Queued: ' + names + ' (' + extractionQueue.length + ' pending)';
-        clearQueueBtn.style.display = 'inline-block';
+        // Queue the selected files and run them after the current extraction.
+        enqueueFiles(files);
         return;
       }
+      // Start with the first file; queue the rest.
+      const rest = files.slice(1);
       extractionRunning = true;
       try {
-        await runExtraction(file);
+        if (rest.length) enqueueFiles(rest);
+        await runExtraction(files[0]);
       } finally {
         extractionRunning = false;
         while (extractionQueue.length > 0) {
           const next = extractionQueue.shift();
+          renderQueue();
           statusText.textContent = 'Running queued file: ' + next.name + '…';
           extractionRunning = true;
           try {
@@ -1322,6 +1386,7 @@
             extractionRunning = false;
           }
         }
+        renderQueue();
         clearQueueBtn.style.display = 'none';
       }
     });
