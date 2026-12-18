@@ -532,6 +532,7 @@
           <div class="status-text" id="status-text">Ready</div>
           <span class="genre-chip" id="genre-label" style="display:none"></span>
         </div>
+        <button type="button" class="btn-outline" id="clear-queue-btn" style="display:none">Clear queue</button>
       </div>
 
       <section class="result-view" id="result-view">
@@ -1047,11 +1048,29 @@
     let extractionCancelled = false;
     let extractionAbort = null;
     const cancelBtn = document.getElementById('cancel-btn');
-    cancelBtn.addEventListener('click', () => {
+    const cancelExtraction = () => {
       extractionCancelled = true;
       if (extractionAbort) extractionAbort.abort();
+    };
+    cancelBtn.addEventListener('click', cancelExtraction);
+    // Escape also cancels the current run.
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cancelBtn.style.display !== 'none') cancelExtraction();
     });
     const isCancelled = () => extractionCancelled;
+
+    // Shared cleanup after a cancelled run: restore the submit button,
+    // show "cancelled", and drop any queued files (cancel also clears
+    // the queue).
+    function finishCancelled() {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Extract Knowledge';
+      statusText.textContent = 'Extraction cancelled';
+      cancelBtn.style.display = 'none';
+      extractionQueue.length = 0;
+      const clearQueueBtn = document.getElementById('clear-queue-btn');
+      if (clearQueueBtn) clearQueueBtn.style.display = 'none';
+    }
 
     // Human-readable label for the detected genre (extraction + library).
     function genreLabel(genre, subtype) {
@@ -1071,6 +1090,12 @@
     // queue and run one after another.
     const extractionQueue = [];
     let extractionRunning = false;
+    const clearQueueBtn = document.getElementById('clear-queue-btn');
+    clearQueueBtn.addEventListener('click', () => {
+      extractionQueue.length = 0;
+      clearQueueBtn.style.display = 'none';
+      statusText.textContent = 'Queue cleared';
+    });
 
     async function runExtraction(file) {
       extractionCancelled = false;
@@ -1081,7 +1106,7 @@
       submitBtn.textContent = 'Preparing...';
       statusContainer.classList.add('visible');
       progressBar.style.width = '5%';
-      statusText.textContent = 'Reading file...';
+      statusText.textContent = 'Running ' + file.name + '…';
       resultView.classList.remove('visible');
 
       try {
@@ -1099,10 +1124,7 @@
         progressBar.style.width = '10%';
         const probe = await postJson({ ...base, probe: true }, ac.signal);
         if (isCancelled()) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Extract Knowledge';
-          statusText.textContent = 'Extraction cancelled';
-          cancelBtn.style.display = 'none';
+          finishCancelled();
           return;
         }
 
@@ -1177,10 +1199,7 @@
         // User cancelled: keep the partial extraction (already rendered
         // and saved), restore the submit button, and stop.
         if (isCancelled()) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Extract Knowledge';
-          statusText.textContent = 'Extraction cancelled';
-          cancelBtn.style.display = 'none';
+          finishCancelled();
           return;
         }
 
@@ -1234,10 +1253,7 @@
 
         // User cancelled during the cull pass: keep the partial result.
         if (isCancelled()) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Extract Knowledge';
-          statusText.textContent = 'Extraction cancelled';
-          cancelBtn.style.display = 'none';
+          finishCancelled();
           return;
         }
 
@@ -1264,10 +1280,7 @@
 
       } catch (err) {
         if (isCancelled()) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Extract Knowledge';
-          statusText.textContent = 'Extraction cancelled';
-          cancelBtn.style.display = 'none';
+          finishCancelled();
           return;
         }
         console.error(err);
@@ -1284,8 +1297,14 @@
       if (!file) return;
       if (extractionRunning) {
         // Queue this file and run it after the current extraction.
+        if (extractionQueue.length >= 5) {
+          statusText.textContent = 'Queue is full (max 5)';
+          return;
+        }
         extractionQueue.push(file);
-        statusText.textContent = 'Queued (' + extractionQueue.length + ' pending)';
+        const names = extractionQueue.map((f) => f.name).join(', ');
+        statusText.textContent = 'Queued: ' + names + ' (' + extractionQueue.length + ' pending)';
+        clearQueueBtn.style.display = 'inline-block';
         return;
       }
       extractionRunning = true;
@@ -1303,6 +1322,7 @@
             extractionRunning = false;
           }
         }
+        clearQueueBtn.style.display = 'none';
       }
     });
 
