@@ -198,7 +198,7 @@ function extractEpubText(epubBuffer) {
   });
 }
 
-function chunkText(text, size = 1500, overlap = 150) {
+function chunkText(text, size = 1000, overlap = 100) {
   const words = text.split(/\s+/);
   const chunks = [];
   for (let i = 0; i < words.length; i += size - overlap) {
@@ -217,15 +217,20 @@ function chunkText(text, size = 1500, overlap = 150) {
 // that 404/410 for this account (fast failures), fall through to GLM.
 // Set NVIDIA_MODEL to pin a single model and disable the chain.
 // Candidates from live GET /v1/models catalog + free-endpoint lists
-// (checked 2026-12-15): minimax-m3.1-flash (fast), nemotron-3.5-lightning
-// (fast MoE), gemma-3-12b/4b-it, glm-5.3-flash (proven entitled, slow).
+// (checked 2026-12-15), ordered FASTEST-FIRST by observed behaviour:
+// lightning with thinking OFF is a 30B-A3B MoE and should answer in
+// seconds; gemma-4b is tiny/non-reasoning; minimax/glm are the slow
+// 400B-class fallbacks (sections timed out at ~13 tok/s on them).
+// 404/410 fall-through is near-instant, so probing fast models first
+// costs nothing when they aren't entitled for this account.
 const MODEL_CANDIDATES = process.env.NVIDIA_MODEL
   ? [process.env.NVIDIA_MODEL]
   : [
-      "minimaxai/minimax-m3.1-flash",
       "nvidia/nemotron-3.5-lightning-30b-a3b",
-      "google/gemma-3-12b-it",
       "google/gemma-3-4b-it",
+      "minimaxai/minimax-m3.1-flash",
+      "google/gemma-3-12b-it",
+      "nvidia/nemotron-3.5-bolt-e4b",
       "z-ai/glm-5.3-flash",
     ];
 // Remember the first model that actually works for this account across
@@ -278,10 +283,10 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
   // 26-40s (slow queue on the free endpoint) — hence the user-visible
   // "timed out after 25000ms". Now the caller's remaining budget rules.
   const budget = Math.max(3000, timeoutMs || PER_CALL_TIMEOUT_MS);
-  // 1200 default: reasoning tokens share this budget, so a reasoning
+  // 900 default: reasoning tokens share this budget, so a reasoning
   // reasoning model needs headroom to think AND still answer. callWithRetry
   // doubles it (up to 4096) if a call comes back with empty content.
-  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "1200", 10) || 1200);
+  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "900", 10) || 900);
   const extra = useExtras ? modelExtras(model) : {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budget);
@@ -545,10 +550,10 @@ async function extractEpubBook(epubBuffer) {
     const book = await parseEpub(epubBuffer);
     return {
       text: book.sections.map((s) => s.text).join("\n\n"),
-      // 1500-word target chunks: large enough to keep section count sane,
-      // small enough that one call finishes inside the per-request budget
-      // (2500-4000-word chunks kept timing out -> "partial section" notes).
-      chunks: chunkBook(book, { targetWords: 1500, maxWords: 2000 }),
+      // 1000-word target chunks: at the slow entitled models' observed
+      // throughput (~13 tok/s), 1500-word chunks still timed out; 1000
+      // words + a ~300-word output finishes inside one request.
+      chunks: chunkBook(book, { targetWords: 1000, maxWords: 1400 }),
       book: { ...book.metadata, sections: book.sections.length, words: book.wordCount, warnings: book.warnings },
     };
   } catch (e) {
@@ -843,7 +848,7 @@ module.exports = async function handler(req, res) {
       workingModel,
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
-      maxTokensDefault: 1200,
+      maxTokensDefault: 900,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       hasDatabaseUrl: !!databaseUrl(),
       authConfigured: supabaseAuthConfigured(),
@@ -875,14 +880,14 @@ module.exports = async function handler(req, res) {
       book = r.book;
       chunks = r.chunks
         ? r.chunks.map((c) => ({ label: c.label, text: c.text }))
-        : chunkText(text, 1500, 150).map((t, i) => ({ label: "Words " + (i * 1500 + 1) + "-" + Math.min((i + 1) * 1500, text.split(/\s+/).length), text: t }));
+        : chunkText(text, 1000, 100).map((t, i) => ({ label: "Words " + (i * 1000 + 1) + "-" + Math.min((i + 1) * 1000, text.split(/\s+/).length), text: t }));
     } else if (extension === "txt" || extension === "md") {
       text = file.data.toString("utf-8");
       const totalWords = text.split(/\s+/).length;
-      // Same 1500-word chunks as EPUB: sized to finish inside one
+      // Same 1000-word chunks as EPUB: sized to finish inside one
       // request's budget instead of salvaging truncated output.
-      chunks = chunkText(text, 1500, 150).map((t, i) => ({
-        label: "Words " + (i * 1500 + 1) + "-" + Math.min((i + 1) * 1500, totalWords),
+      chunks = chunkText(text, 1000, 100).map((t, i) => ({
+        label: "Words " + (i * 1000 + 1) + "-" + Math.min((i + 1) * 1000, totalWords),
         text: t,
       }));
     } else {
@@ -897,7 +902,7 @@ module.exports = async function handler(req, res) {
     //    fragments leaking into otherwise monolingual output)
     const systemPrompt = buildSystemPrompt(gi) +
       "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
-      "\n\nBREVITY: Be concise — a tight extraction of roughly 400-600 words for this chunk. Prefer the vital points over completeness; finish cleanly rather than trailing off.";
+      "\n\nBREVITY: Be concise — a tight extraction of roughly 250-350 words for this chunk. Prefer the vital points over completeness; finish cleanly rather than trailing off.";
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 
@@ -941,7 +946,7 @@ module.exports = async function handler(req, res) {
     async function callWithRetry(chunk) {
       const MAX_ATTEMPTS = 4;
       let lastErr = null;
-      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "1200", 10) || 1200);
+      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "900", 10) || 900);
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const wait = cooldownUntil - Date.now();
         if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
@@ -1081,12 +1086,12 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "partial-fix-1";
+const BUILD_TAG = "partial-fix-2";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
 // Hard budget: always respond before Vercel's 60s maxDuration kills us.
-const REQUEST_BUDGET_MS = Math.max(5000, parseInt(process.env.REQUEST_BUDGET_MS || "48000", 10) || 48000);
+const REQUEST_BUDGET_MS = Math.max(5000, parseInt(process.env.REQUEST_BUDGET_MS || "52000", 10) || 52000);
 // Fallback per-call timeout only (callers normally pass deadline-derived
 // budgets). Was a hard 25s cap — aborted calls that would finish at 30-40s
 // on the slow free endpoint, surfacing as "timed out after 25000ms".
