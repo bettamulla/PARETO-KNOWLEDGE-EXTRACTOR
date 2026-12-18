@@ -1109,6 +1109,7 @@
     // queue and run one after another.
     const extractionQueue = [];
     let extractionRunning = false;
+    const fileWordCounts = new Map(); // File -> wordCount (from probe)
     const clearQueueBtn = document.getElementById('clear-queue-btn');
     clearQueueBtn.addEventListener('click', () => {
       extractionQueue.length = 0;
@@ -1116,6 +1117,29 @@
       statusText.textContent = 'Queue cleared';
       renderQueue();
     });
+
+    // Convert a File to a base64 payload (same chunking as runExtraction).
+    async function fileToBase64(file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = '';
+      const CH = 0x8000;
+      for (let i = 0; i < bytes.length; i += CH) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      }
+      return btoa(binary);
+    }
+
+    // Probe a queued file's word count (best effort; failures are ignored).
+    async function probeFileWordCount(file) {
+      try {
+        const base = { filename: file.name, contentBase64: await fileToBase64(file) };
+        const probe = await postJson({ ...base, probe: true });
+        fileWordCounts.set(file, probe.wordCount || 0);
+        renderQueue();
+      } catch (e) {
+        // Non-fatal: the queue list will show the file without a count.
+      }
+    }
 
     // --- queue list rendering ---------------------------------------------
     function updateQueueStatus() {
@@ -1134,7 +1158,8 @@
         const li = document.createElement('div');
         li.className = 'queue-item';
         const span = document.createElement('span');
-        span.textContent = f.name;
+        const wc = fileWordCounts.get(f);
+        span.textContent = wc != null ? f.name + ' (' + wc.toLocaleString() + ' words)' : f.name;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn-outline';
@@ -1159,6 +1184,7 @@
         return false;
       }
       files.forEach((f) => extractionQueue.push(f));
+      files.forEach((f) => { probeFileWordCount(f); });
       renderQueue();
       if (extractionQueue.length > 0) clearQueueBtn.style.display = 'inline-block';
       updateQueueStatus();
@@ -1178,13 +1204,7 @@
       resultView.classList.remove('visible');
 
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = '';
-        const CH = 0x8000;
-        for (let i = 0; i < bytes.length; i += CH) {
-          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
-        }
-        const contentBase64 = btoa(binary);
+        const contentBase64 = await fileToBase64(file);
         const base = { filename: file.name, contentBase64 };
 
         // 1) Probe
