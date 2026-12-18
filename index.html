@@ -522,6 +522,7 @@
             <input type="file" id="file" name="file" accept=".txt,.md,.epub,.pdf,.mobi,.azw3,.azw,.prc,.docx,.html,.htm,.xhtml,.rtf,.fb2" required>
           </div>
           <button type="submit" class="primary" id="submit-btn">Extract Knowledge</button>
+          <button type="button" class="btn-outline" id="cancel-btn" style="display:none;margin-left:8px">Cancel</button>
         </form>
 
         <div class="status-container" id="status-container">
@@ -1006,11 +1007,13 @@
 
     // One JSON POST with text-first parsing: platform error pages (HTML)
     // become a readable Error with .status instead of a JSON parse crash.
-    async function postJson(payload) {
+    // `signal` (AbortSignal) aborts the request when the user cancels.
+    async function postJson(payload, signal) {
       const resp = await fetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: signal || undefined
       });
       const raw = await resp.text();
       let data;
@@ -1039,6 +1042,17 @@
     const genreLabelEl = document.getElementById('genre-label');
     const countWords = (t) => (String(t).match(/\S+/g) || []).length;
 
+    // Cancellation: set when the user clicks Cancel; aborts the in-flight
+    // /api/extract request and stops the chunk/cull loops.
+    let extractionCancelled = false;
+    let extractionAbort = null;
+    const cancelBtn = document.getElementById('cancel-btn');
+    cancelBtn.addEventListener('click', () => {
+      extractionCancelled = true;
+      if (extractionAbort) extractionAbort.abort();
+    });
+    const isCancelled = () => extractionCancelled;
+
     // Human-readable label for the detected genre (extraction + library).
     function genreLabel(genre, subtype) {
       const g = String(genre || '').toLowerCase();
@@ -1058,6 +1072,10 @@
       const file = fileInput.files[0];
       if (!file) return;
 
+      extractionCancelled = false;
+      const ac = new AbortController();
+      extractionAbort = ac;
+      cancelBtn.style.display = 'inline-block';
       submitBtn.disabled = true;
       submitBtn.textContent = 'Preparing...';
       statusContainer.classList.add('visible');
@@ -1078,7 +1096,14 @@
         // 1) Probe
         statusText.textContent = 'Analyzing book...';
         progressBar.style.width = '10%';
-        const probe = await postJson({ ...base, probe: true });
+        const probe = await postJson({ ...base, probe: true }, ac.signal);
+        if (isCancelled()) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Extract Knowledge';
+          statusText.textContent = 'Extraction cancelled';
+          cancelBtn.style.display = 'none';
+          return;
+        }
 
         const total = probe.chunks || 1;
         const genre = probe.genre || '';
@@ -1099,6 +1124,7 @@
         //    section becomes a quiet note and the rest still extract.
         //    Only auth/model-config errors (401/404) stop the run.
         for (let idx = 0; idx < total; idx++) {
+          if (isCancelled()) break;
           const p = Math.round(10 + (idx / total) * 85);
           progressBar.style.width = p + '%';
           statusText.textContent = `Extracting section ${idx + 1} of ${total}...`;
@@ -1110,18 +1136,20 @@
           let lastErr = null;
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
-              const data = await postJson({ ...base, chunkIndex: idx });
+              const data = await postJson({ ...base, chunkIndex: idx }, ac.signal);
               const text = data.text || '';
               if (text.length > bestText.length) bestText = text;
               if (!text.includes('_(truncated:')) break;
               statusText.textContent = `Retrying section ${idx + 1} of ${total} (previous attempt timed out)…`;
             } catch (e) {
+              if (isCancelled()) break;
               lastErr = e;
               console.error('Section ' + (idx + 1) + ' attempt ' + (attempt + 1) + ' failed:', e);
               if (e.status === 401 || e.status === 404) { fatal = e; break; }
               if (attempt === 0) statusText.textContent = `Retrying section ${idx + 1} of ${total}…`;
             }
           }
+          if (isCancelled()) break;
           if (bestText) {
             parts.push(bestText);
             doneCount++;
@@ -1145,6 +1173,16 @@
         }
         if (fatal && doneCount === 0) throw fatal;
 
+        // User cancelled: keep the partial extraction (already rendered
+        // and saved), restore the submit button, and stop.
+        if (isCancelled()) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Extract Knowledge';
+          statusText.textContent = 'Extraction cancelled';
+          cancelBtn.style.display = 'none';
+          return;
+        }
+
         // 3) Second pass — global cull. Candidate notes (pass 1) are
         //    grouped (~900 words) and re-ranked group by group; each
         //    group sees the themes already kept, so duplicates across
@@ -1162,16 +1200,18 @@
           const culledParts = [];
           let priorThemes = '';
           for (let g = 0; g < cullGroups.length; g++) {
+            if (isCancelled()) break;
             progressBar.style.width = Math.round(85 + (g / cullGroups.length) * 15) + '%';
             statusText.textContent = `Culling pass ${g + 1} of ${cullGroups.length}…`;
             let best = '';
             for (let attempt = 0; attempt < 2; attempt++) {
               try {
-                const d = await postJson({ cullText: cullGroups[g], priorThemes });
+                const d = await postJson({ cullText: cullGroups[g], priorThemes }, ac.signal);
                 const t = d.text || '';
                 if (t.length > best.length) best = t;
                 if (!t.includes('_(truncated:')) break;
               } catch (e) {
+                if (isCancelled()) break;
                 console.error('Cull group ' + (g + 1) + ' attempt ' + (attempt + 1) + ' failed:', e);
                 if (attempt === 1) break;
               }
@@ -1189,6 +1229,15 @@
               : `${cw2.toLocaleString()} words (final cull)`;
           }
           if (culledParts.length) { parts.length = 0; parts.push(...culledParts); }
+        }
+
+        // User cancelled during the cull pass: keep the partial result.
+        if (isCancelled()) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Extract Knowledge';
+          statusText.textContent = 'Extraction cancelled';
+          cancelBtn.style.display = 'none';
+          return;
         }
 
         // Sync the finished extraction to the database library (non-fatal:
@@ -1213,6 +1262,13 @@
         }, 3000);
 
       } catch (err) {
+        if (isCancelled()) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Extract Knowledge';
+          statusText.textContent = 'Extraction cancelled';
+          cancelBtn.style.display = 'none';
+          return;
+        }
         console.error(err);
         alert('Error: ' + err.message);
         submitBtn.disabled = false;
