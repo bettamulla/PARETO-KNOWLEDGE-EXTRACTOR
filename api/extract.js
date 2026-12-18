@@ -592,18 +592,22 @@ function getSql() {
 
 function ensureLibraryTable(sql) {
   if (!tableReady) {
-    tableReady = sql`
-      CREATE TABLE IF NOT EXISTS extractions (
-        id BIGSERIAL PRIMARY KEY,
-        filename TEXT NOT NULL UNIQUE,
-        genre TEXT,
-        subtype TEXT,
-        word_count INTEGER,
-        chunks INTEGER,
-        text TEXT NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      )`.then(() => true).catch((e) => { tableReady = null; throw e; });
+    tableReady = (async () => {
+      await sql`
+        CREATE TABLE IF NOT EXISTS extractions (
+          id BIGSERIAL PRIMARY KEY,
+          filename TEXT NOT NULL UNIQUE,
+          genre TEXT,
+          subtype TEXT,
+          word_count INTEGER,
+          chunks INTEGER,
+          text TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_extractions_updated_at ON extractions (updated_at DESC)`;
+      return true;
+    })().catch((e) => { tableReady = null; throw e; });
   }
   return tableReady;
 }
