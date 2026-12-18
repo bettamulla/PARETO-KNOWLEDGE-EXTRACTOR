@@ -17,7 +17,7 @@ async function handler(req, res) {
     pathname = req.url || "/";
   }
 
-  if (pathname === "/api/extract" || pathname === "/api/library" || pathname.startsWith("/api/library/")) {
+  if (pathname === "/api/extract" || pathname === "/api/library" || pathname.startsWith("/api/library/") || pathname === "/api/config") {
     return extractHandler(req, res);
   }
 

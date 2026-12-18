@@ -429,6 +429,17 @@
     .modal { background: var(--paper); }
     .modal-header { border-bottom: 1px solid var(--ink); }
     .modal-body { padding: 1rem 1rem 3rem 1rem; }
+    /* Account (Cull-flat) */
+    .account-box { border-bottom: 1px solid var(--line); padding-bottom: 1.5rem; margin-bottom: 1.5rem; }
+    .account-box h3 { font-family: Georgia, serif; font-weight: 400; margin-top: 0; }
+    .account-status { font-size: 0.85rem; color: var(--muted); margin: 0 0 1rem 0; }
+    .auth-input {
+      width: 100%; box-sizing: border-box; padding: 0.7rem 0.75rem; margin-bottom: 0.75rem;
+      border: 1px solid var(--line); border-radius: 2px; background: var(--paper-reader);
+      color: var(--ink); font: inherit; font-size: 0.95rem;
+    }
+    .auth-input:focus { outline: none; border-color: var(--ink); }
+    .auth-note { font-size: 0.8rem; color: var(--muted); margin-top: 0.75rem; min-height: 1em; }
   </style>
 </head>
 <body>
@@ -473,6 +484,20 @@
 
     <!-- Library View -->
     <section id="view-library" class="view">
+      <div class="account-box">
+        <h3>Account</h3>
+        <p class="account-status" id="account-status">Checking…</p>
+        <div id="auth-form">
+          <input class="auth-input" id="auth-email" type="email" autocomplete="email" placeholder="Email">
+          <input class="auth-input" id="auth-password" type="password" autocomplete="current-password" placeholder="Password">
+          <div class="item-actions">
+            <button type="button" class="btn-outline btn-accent" id="signin-btn">Sign in</button>
+            <button type="button" class="btn-outline" id="signup-btn">Create account</button>
+          </div>
+        </div>
+        <button type="button" class="btn-outline" id="signout-btn" style="display:none; width:100%;">Sign out</button>
+        <p class="auth-note" id="auth-note"></p>
+      </div>
       <h3 style="margin-top:0">Saved Extractions</h3>
       <div id="library-list" class="library-list"></div>
     </section>
@@ -553,10 +578,140 @@
     // are saved to both; the Library view merges them (server first).
     let libraryView = [];
 
+    // ---- Supabase Auth (email/password) ----
+    // Your library rows are scoped to this account server-side; signing
+    // in on your phone shows the same synced extractions. Session lives
+    // in localStorage via supabase-js; we forward its access token as a
+    // Bearer credential on /api/library calls for server verification.
+    let supabaseClient = null;
+    let currentUser = null;
+    let currentSession = null;
+    let authConfigured = false;
+    let syncingLibrary = false;
+
+    function authHeaders(extra = {}) {
+      return currentSession && currentSession.access_token
+        ? { ...extra, Authorization: 'Bearer ' + currentSession.access_token }
+        : extra;
+    }
+
+    function updateAuthUi() {
+      const status = document.getElementById('account-status');
+      const form = document.getElementById('auth-form');
+      const signout = document.getElementById('signout-btn');
+      const note = document.getElementById('auth-note');
+      if (!status || !form || !signout) return;
+      if (!authConfigured) {
+        status.textContent = 'Accounts not configured';
+        note.textContent = 'Add SUPABASE_URL and SUPABASE_ANON_KEY in Vercel to enable sign-in. Your library stays on this device meanwhile.';
+        form.style.display = 'none';
+        signout.style.display = 'none';
+        return;
+      }
+      if (currentUser) {
+        status.textContent = 'Signed in as ' + currentUser.email;
+        form.style.display = 'none';
+        signout.style.display = '';
+      } else {
+        status.textContent = 'Sign in to sync your library across devices.';
+        form.style.display = '';
+        signout.style.display = 'none';
+      }
+    }
+
+    async function initAuth() {
+      try {
+        const cfg = await (await fetch('/api/config')).json().catch(() => ({}));
+        authConfigured = !!cfg.authConfigured;
+        if (authConfigured) {
+          const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+          supabaseClient = mod.createClient(cfg.supabaseUrl, cfg.publishableKey);
+          const { data } = await supabaseClient.auth.getSession();
+          currentSession = data.session;
+          currentUser = data.session ? data.session.user : null;
+          supabaseClient.auth.onAuthStateChange((_event, session) => {
+            currentSession = session;
+            currentUser = session ? session.user : null;
+            updateAuthUi();
+            if (document.getElementById('view-library').classList.contains('active')) renderLibrary();
+          });
+        }
+      } catch (e) {
+        console.warn('Auth init failed:', e);
+      }
+      updateAuthUi();
+    }
+
+    async function authAction(mode) {
+      const note = document.getElementById('auth-note');
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      if (!supabaseClient) { note.textContent = 'Accounts are not configured on the server yet.'; return; }
+      if (!email || !password) { note.textContent = 'Enter your email and password.'; return; }
+      note.textContent = mode === 'signup' ? 'Creating account…' : 'Signing in…';
+      try {
+        if (mode === 'signup') {
+          const { data, error } = await supabaseClient.auth.signUp({
+            email, password,
+            options: { emailRedirectTo: window.location.origin + '/' }
+          });
+          if (error) throw error;
+          if (data.user && !data.session) {
+            note.textContent = 'Check your email for a confirmation link, then sign in.';
+            return;
+          }
+          currentSession = data.session;
+          currentUser = data.session ? data.session.user : data.user;
+        } else {
+          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          currentSession = data.session;
+          currentUser = data.session ? data.session.user : null;
+        }
+        note.textContent = '';
+        updateAuthUi();
+        await syncLocalLibraryToServer();
+        renderLibrary();
+      } catch (e) {
+        note.textContent = e.message;
+      }
+    }
+
+    document.getElementById('signin-btn').addEventListener('click', () => authAction('signin'));
+    document.getElementById('signup-btn').addEventListener('click', () => authAction('signup'));
+    document.getElementById('signout-btn').addEventListener('click', async () => {
+      if (supabaseClient) await supabaseClient.auth.signOut();
+      currentSession = null;
+      currentUser = null;
+      updateAuthUi();
+      renderLibrary();
+    });
+
+    // Push this device's local extractions up to the signed-in account
+    // (once per item; server upserts by filename). Items tagged with a
+    // different account id are left alone.
+    async function syncLocalLibraryToServer() {
+      if (!currentUser || syncingLibrary) return;
+      syncingLibrary = true;
+      try {
+        const server = await fetchServerLibrary();
+        if (!server) return;
+        const serverFiles = new Set(server.map(i => i.filename));
+        for (const item of loadLibrary()) {
+          if (serverFiles.has(item.filename)) continue;
+          if (item.userId && item.userId !== currentUser.id) continue;
+          try { await saveToServerLibrary({ filename: item.filename, text: item.text, genre: item.genre }); }
+          catch (e) { console.warn('Library sync skipped for', item.filename, e.message); }
+        }
+      } finally {
+        syncingLibrary = false;
+      }
+    }
+
     async function fetchServerLibrary() {
       try {
-        const resp = await fetch('/api/library');
-        if (!resp.ok) return null; // e.g. 503 = database not configured yet
+        const resp = await fetch('/api/library', { headers: authHeaders() });
+        if (!resp.ok) return null; // 401 signed out / 503 db not configured -> device-only view
         const data = await resp.json();
         return Array.isArray(data.items) ? data.items : null;
       } catch (e) { return null; }
@@ -565,7 +720,7 @@
     async function saveToServerLibrary(entry) {
       const resp = await fetch('/api/library', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(entry)
       });
       if (!resp.ok) {
@@ -579,7 +734,12 @@
       const list = document.getElementById('library-list');
       list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Loading library…</div>';
       const local = loadLibrary();
-      const server = await fetchServerLibrary();
+      let server = await fetchServerLibrary();
+      if (currentUser && server) {
+        await syncLocalLibraryToServer();
+        const refreshed = await fetchServerLibrary();
+        if (refreshed) server = refreshed;
+      }
       const serverFiles = new Set((server || []).map(i => i.filename));
       libraryView = [
         ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, createdAt: i.updated_at || i.created_at, source: 'server' })),
@@ -610,7 +770,7 @@
       const item = libraryView[idx];
       if (!item) return;
       if (item.source === 'server') {
-        try { await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { method: 'DELETE' }); } catch (e) {}
+        try { await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { method: 'DELETE', headers: authHeaders() }); } catch (e) {}
       }
       const items = loadLibrary().filter(i => i.filename !== item.filename);
       try { localStorage.setItem(LIB_KEY, JSON.stringify(items)); } catch (e) {}
@@ -633,7 +793,7 @@
       try {
         let text = item.text;
         if (item.source === 'server' || !text) {
-          const resp = await fetch('/api/library?filename=' + encodeURIComponent(item.filename));
+          const resp = await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { headers: authHeaders() });
           const data = await resp.json().catch(() => ({}));
           if (!resp.ok || !data.item) throw new Error(data.error || 'Not found in library');
           text = data.item.text;
@@ -811,7 +971,7 @@
           resultView.classList.add('visible');
 
           // Save progress so far
-          saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now() });
+          saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
         }
         if (fatal && doneCount === 0) throw fatal;
 
@@ -850,6 +1010,8 @@
         setTimeout(() => { document.getElementById('copy-btn').textContent = oldText; }, 2000);
       });
     });
+
+    initAuth();
   </script>
 </body>
 </html>

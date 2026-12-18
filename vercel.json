@@ -8,6 +8,9 @@
     },
     "api/library.js": {
       "maxDuration": 30
+    },
+    "api/config.js": {
+      "maxDuration": 10
     }
   }
 }

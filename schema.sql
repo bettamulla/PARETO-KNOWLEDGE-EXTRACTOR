@@ -7,7 +7,8 @@
 
 CREATE TABLE IF NOT EXISTS extractions (
   id         BIGSERIAL PRIMARY KEY,
-  filename   TEXT NOT NULL UNIQUE,
+  user_id    UUID,              -- Supabase Auth user id; rows are account-scoped
+  filename   TEXT NOT NULL,
   genre      TEXT,
   subtype    TEXT,
   word_count INTEGER,
@@ -17,29 +18,46 @@ CREATE TABLE IF NOT EXISTS extractions (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- One row per (account, filename): re-extracting overwrites your copy only.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_extractions_user_filename
+  ON extractions (user_id, filename);
+
 -- Keep newest first: newest extraction on top in the Library view.
 CREATE INDEX IF NOT EXISTS idx_extractions_updated_at
   ON extractions (updated_at DESC);
+
+-- Migration for tables created before accounts existed (pre-user_id):
+-- ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID;
+-- DO $$ BEGIN
+--   IF EXISTS (SELECT 1 FROM pg_constraint
+--              WHERE conname = 'extractions_filename_key'
+--                AND conrelid = 'extractions'::regclass) THEN
+--     ALTER TABLE extractions DROP CONSTRAINT extractions_filename_key;
+--   END IF;
+-- END $$;
+-- (the app runs this automatically; pre-account rows keep user_id NULL
+--  and stay visible only as on-device copies until re-saved signed-in)
 
 -- ---------------------------------------------------------------------------
 -- Queries the app runs (parameterized $1, $2, ... via node-postgres —
 -- values are bound as $1, $2, ... never string-interpolated):
 --
--- List library (metadata only):
+-- List library (metadata only, signed-in account):
 --   SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at
 --   FROM extractions
+--   WHERE user_id = $1
 --   ORDER BY updated_at DESC
 --   LIMIT 50;
 --
 -- Read one extraction:
 --   SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at
 --   FROM extractions
---   WHERE filename = $1;
+--   WHERE user_id = $1 AND filename = $2;
 --
--- Save / overwrite (upsert by filename):
---   INSERT INTO extractions (filename, genre, subtype, word_count, chunks, text)
---   VALUES ($1, $2, $3, $4, $5, $6)
---   ON CONFLICT (filename) DO UPDATE SET
+-- Save / overwrite (upsert per account + filename):
+--   INSERT INTO extractions (user_id, filename, genre, subtype, word_count, chunks, text)
+--   VALUES ($1, $2, $3, $4, $5, $6, $7)
+--   ON CONFLICT (user_id, filename) DO UPDATE SET
 --     genre      = EXCLUDED.genre,
 --     subtype    = EXCLUDED.subtype,
 --     word_count = EXCLUDED.word_count,
@@ -49,7 +67,7 @@ CREATE INDEX IF NOT EXISTS idx_extractions_updated_at
 --   RETURNING filename, genre, subtype, word_count, chunks, created_at, updated_at;
 --
 -- Delete:
---   DELETE FROM extractions WHERE filename = $1 RETURNING filename;
+--   DELETE FROM extractions WHERE user_id = $1 AND filename = $2 RETURNING filename;
 --
 -- Handy console checks:
 --   SELECT filename, genre, word_count, updated_at FROM extractions ORDER BY updated_at DESC;

@@ -578,11 +578,60 @@ function databaseUrl() {
   return (
     process.env.DATABASE_URL ||
     process.env.SUPABASE_DATABASE_URL ||
+    process.env.SUPABASE_POSTGRES_URL ||
     process.env.POSTGRES_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
     process.env.POSTGRES_PRISMA_URL ||
     process.env.DIRECT_URL ||
     ""
   );
+}
+
+// Supabase Auth public config (URL + publishable/anon key are safe to
+// expose to the browser; secret/service keys never leave the server).
+function supabasePublicConfig() {
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
+  const publishableKey =
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    "";
+  return { url, publishableKey };
+}
+function supabaseAuthConfigured() {
+  const c = supabasePublicConfig();
+  return !!(c.url && c.publishableKey);
+}
+function supabaseServerKey() {
+  const c = supabasePublicConfig();
+  return (
+    c.publishableKey ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    ""
+  );
+}
+
+// Verify a Supabase access token (Bearer) via the Auth API.
+// Returns the user {id,email} or null. Throws 500 if auth itself is
+// not configured on the server (URL/key env vars missing).
+async function getAuthUser(req) {
+  const auth = req.headers.authorization || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) return null;
+  const { url } = supabasePublicConfig();
+  const key = supabaseServerKey();
+  if (!url || !key) {
+    throw httpError(500, "Accounts not configured on server. Set SUPABASE_URL and SUPABASE_ANON_KEY (publishable key) in Vercel env vars.");
+  }
+  const resp = await fetch(url + "/auth/v1/user", {
+    headers: { apikey: key, Authorization: "Bearer " + token },
+  });
+  if (!resp.ok) return null;
+  const user = await resp.json().catch(() => null);
+  return user && user.id ? user : null;
 }
 
 function getPool() {
@@ -625,7 +674,8 @@ function ensureLibraryTable() {
       await dbQuery(`
         CREATE TABLE IF NOT EXISTS extractions (
           id BIGSERIAL PRIMARY KEY,
-          filename TEXT NOT NULL UNIQUE,
+          user_id UUID,
+          filename TEXT NOT NULL,
           genre TEXT,
           subtype TEXT,
           word_count INTEGER,
@@ -634,6 +684,18 @@ function ensureLibraryTable() {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )`);
+      // Migrations for tables created before accounts existed:
+      // add user_id, drop the old global filename-unique constraint,
+      // and scope uniqueness per account (same filename, different users).
+      await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID`);
+      await dbQuery(`
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'extractions_filename_key' AND conrelid = 'extractions'::regclass) THEN
+            ALTER TABLE extractions DROP CONSTRAINT extractions_filename_key;
+          END IF;
+        END $$`);
+      await dbQuery(`CREATE UNIQUE INDEX IF NOT EXISTS idx_extractions_user_filename ON extractions (user_id, filename)`);
       await dbQuery(`CREATE INDEX IF NOT EXISTS idx_extractions_updated_at ON extractions (updated_at DESC)`);
       return true;
     })().catch((e) => { tableReady = null; throw e; });
@@ -669,15 +731,25 @@ async function handleLibrary(req, res, url) {
   try {
     await ensureLibraryTable();
 
+    // Accounts required: every library row is scoped to the signed-in
+    // Supabase user, so the library follows the account across devices
+    // (and one account never sees another's extractions).
+    const user = await getAuthUser(req);
+    if (!user) {
+      send(res, 401, { error: "Please sign in to access your library." });
+      return;
+    }
+    const userId = user.id;
+
     if (req.method === "GET") {
       const filename = url.searchParams.get("filename") || url.searchParams.get("file");
       if (filename) {
-        const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at FROM extractions WHERE filename = $1", [filename]);
+        const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at FROM extractions WHERE user_id = $1 AND filename = $2", [userId, filename]);
         if (!rows.length) { send(res, 404, { error: "Not found in library: " + filename }); return; }
         send(res, 200, { item: rows[0] });
         return;
       }
-      const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at FROM extractions ORDER BY updated_at DESC LIMIT 50");
+      const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at FROM extractions WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 50", [userId]);
       send(res, 200, { items: rows });
       return;
     }
@@ -694,14 +766,14 @@ async function handleLibrary(req, res, url) {
       const wordCount = Number.isFinite(Number(body.wordCount)) && body.wordCount != null ? Math.trunc(Number(body.wordCount)) : null;
       const chunkCount = Number.isFinite(Number(body.chunks)) && body.chunks != null ? Math.trunc(Number(body.chunks)) : null;
       const rows = await dbQuery(
-        `INSERT INTO extractions (filename, genre, subtype, word_count, chunks, text)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (filename) DO UPDATE SET
+        `INSERT INTO extractions (user_id, filename, genre, subtype, word_count, chunks, text)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (user_id, filename) DO UPDATE SET
            genre = EXCLUDED.genre, subtype = EXCLUDED.subtype,
            word_count = EXCLUDED.word_count, chunks = EXCLUDED.chunks,
            text = EXCLUDED.text, updated_at = now()
          RETURNING filename, genre, subtype, word_count, chunks, created_at, updated_at`,
-        [filename, genre, subtype, wordCount, chunkCount, text]
+        [userId, filename, genre, subtype, wordCount, chunkCount, text]
       );
       send(res, 200, { ok: true, item: rows[0] });
       return;
@@ -710,7 +782,7 @@ async function handleLibrary(req, res, url) {
     if (req.method === "DELETE") {
       const filename = url.searchParams.get("filename") || url.searchParams.get("file");
       if (!filename) { send(res, 400, { error: "filename query param is required" }); return; }
-      const rows = await dbQuery("DELETE FROM extractions WHERE filename = $1 RETURNING filename", [filename]);
+      const rows = await dbQuery("DELETE FROM extractions WHERE user_id = $1 AND filename = $2 RETURNING filename", [userId, filename]);
       send(res, 200, { ok: true, deleted: rows.length });
       return;
     }
@@ -726,8 +798,8 @@ async function handleLibrary(req, res, url) {
 module.exports = async function handler(req, res) {
   // CORS
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -747,6 +819,18 @@ module.exports = async function handler(req, res) {
     return handleLibrary(req, res, parsedUrl);
   }
 
+  // Public client config for Supabase Auth (URL + publishable/anon key
+  // are safe in the browser; secret keys are never returned here).
+  if (parsedUrl.pathname === "/api/config") {
+    const cfg = supabasePublicConfig();
+    send(res, 200, {
+      supabaseUrl: cfg.url,
+      publishableKey: cfg.publishableKey,
+      authConfigured: !!(cfg.url && cfg.publishableKey),
+    });
+    return;
+  }
+
   // Health check: open /api/extract in a browser to see which env vars
   // Vercel actually attached to this deployment (names only, never values).
   if (req.method === "GET") {
@@ -761,6 +845,7 @@ module.exports = async function handler(req, res) {
       maxTokensDefault: 2000,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       hasDatabaseUrl: !!databaseUrl(),
+      authConfigured: supabaseAuthConfigured(),
       relevantEnvVarNames: Object.keys(process.env)
         .filter((k) => /^NVIDIA_(API_KEY|MODEL)$/.test(k) || /DATABASE_URL$|POSTGRES|SUPABASE|DIRECT_URL/.test(k))
         .sort(),
@@ -993,7 +1078,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "supabase-1";
+const BUILD_TAG = "accounts-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
