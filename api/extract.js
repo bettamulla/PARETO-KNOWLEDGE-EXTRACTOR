@@ -967,10 +967,10 @@ module.exports = async function handler(req, res) {
     //    fragments leaking into otherwise monolingual output)
     const extractionPrompt = buildSystemPrompt(gi) +
       "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
-      "\n\nOUTPUT CONTRACT (this overrides the framework headings above): ignore CORE MESSAGE / VITAL / ACTIONABLE / INSIGHTS / DISTILLATION headings. Output ONLY 4-6 tight bullets of the highest-value points from this chunk, at most 35 words per bullet and at most 180 words in total. No introduction, no summary paragraphs, no repetition. The whole-book extraction must total only about 15-20% of the book's length.";
+      "\n\nOUTPUT CONTRACT (this overrides the framework headings above): ignore CORE MESSAGE / VITAL / ACTIONABLE / INSIGHTS / DISTILLATION headings. Output ONLY 4-6 tight bullets of the highest-value points from this chunk, at most 35 words per bullet and at most 180 words in total. No introduction, no summary paragraphs, no repetition. Keep only the most valuable themes (the Pareto top ~20% by value); do not pad with blabber, summaries, or repetition to reach a target word count.";
     const systemPrompt = typeof file.cullText === "string"
       ? "ROLE: GLOBAL CULLER — second pass over candidate extraction notes from one part of a book.\n" +
-        "Keep ONLY the highest-value points (roughly the top 60%): drop anything already covered by the earlier kept themes below, merge overlapping points, and cut weak or repetitive material. Add NO new facts that are not in the candidate notes. Output tight bullets only, roughly 70-110 words, in the same language as the notes. Do not mix languages or scripts.\n\n" +
+        "Keep ONLY the highest-value points (roughly the top 20%): drop anything already covered by the earlier kept themes below, merge overlapping points, and cut weak or repetitive material. Add NO new facts that are not in the candidate notes. Output tight bullets only, roughly 70-110 words, in the same language as the notes. Do not mix languages or scripts.\n\n" +
         "Already-kept themes from earlier parts (do not repeat these):\n" + (file.priorThemes || "(none yet)")
       : extractionPrompt;
 
