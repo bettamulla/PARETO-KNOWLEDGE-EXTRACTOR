@@ -1,9 +1,9 @@
 // Vercel entrypoint (root index.js).
 // Vercel's @vercel/node builder requires an explicit entrypoint file
 // (index.js / server.js / app.js / package.json "main"). This router is it:
-//   GET  /            -> index.html (static UI)
-//   GET  /api/extract -> health check (in api/extract.js)
-//   POST /api/extract -> extraction (in api/extract.js)
+//   GET  /              -> index.html (static UI)
+//   /api/extract        -> health check + extraction (api/extract.js)
+//   /api/library        -> database library list/read/save/delete (same handler)
 // All logic lives in api/extract.js; this file only routes.
 const fs = require("fs");
 const path = require("path");
@@ -17,7 +17,7 @@ async function handler(req, res) {
     pathname = req.url || "/";
   }
 
-  if (pathname === "/api/extract") {
+  if (pathname === "/api/extract" || pathname === "/api/library" || pathname.startsWith("/api/library/")) {
     return extractHandler(req, res);
   }
 

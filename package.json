@@ -9,6 +9,7 @@
     "test": "node --test test/epub-parser.test.js"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "busboy": "^1.6.0",
     "htmlparser2": "^12.0.0",
     "jszip": "^3.10.2"

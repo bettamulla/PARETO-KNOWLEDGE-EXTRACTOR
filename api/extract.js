@@ -3,6 +3,7 @@
 
 const Busboy = require("busboy");
 const JSZip = require("jszip");
+const { neon } = require("@neondatabase/serverless");
 
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -533,8 +534,8 @@ function consolidateResults(results, gi) {
   return combined;
 }
 
-// No server-side library storage (Neon/Upstash removed by owner).
-// The browser UI saves extractions to localStorage instead — see index.html.
+// Server-side library copy lives in Neon (see handleLibrary below);
+// the browser localStorage copy remains the offline/device fallback.
 
 // Preferred EPUB path: spine-order parser with chapter-aware chunking.
 // Falls back to naive JSZip text dump if the parser rejects the file.
@@ -556,6 +557,137 @@ async function extractEpubBook(epubBuffer) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Database library (Neon Postgres via @neondatabase/serverless HTTP driver)
+// The browser localStorage library remains the offline/device copy; when
+// DATABASE_URL is configured, completed extractions also land here so the
+// library follows the account across devices. Table auto-creates on first
+// use. Without DATABASE_URL the /api/library endpoints return 503 and the
+// UI gracefully falls back to localStorage-only.
+// ---------------------------------------------------------------------------
+let sqlClient = null;
+let sqlUrlUsed = null;
+let tableReady = null;
+
+function databaseUrl() {
+  return (
+    process.env.DATABASE_URL ||
+    process.env.NEON_DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    ""
+  );
+}
+
+function getSql() {
+  const url = databaseUrl();
+  if (!url) return null;
+  if (!sqlClient || sqlUrlUsed !== url) {
+    sqlClient = neon(url);
+    sqlUrlUsed = url;
+    tableReady = null;
+  }
+  return sqlClient;
+}
+
+function ensureLibraryTable(sql) {
+  if (!tableReady) {
+    tableReady = sql`
+      CREATE TABLE IF NOT EXISTS extractions (
+        id BIGSERIAL PRIMARY KEY,
+        filename TEXT NOT NULL UNIQUE,
+        genre TEXT,
+        subtype TEXT,
+        word_count INTEGER,
+        chunks INTEGER,
+        text TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`.then(() => true).catch((e) => { tableReady = null; throw e; });
+  }
+  return tableReady;
+}
+
+async function readJsonBody(req) {
+  const parse = (s) => {
+    try { return JSON.parse(s); } catch (e) { throw httpError(400, "Invalid JSON body: " + e.message); }
+  };
+  let obj = req.body;
+  if (Buffer.isBuffer(obj)) obj = parse(obj.toString("utf-8"));
+  else if (typeof obj === "string" && obj.trim()) obj = parse(obj);
+  if (!obj || typeof obj !== "object") {
+    const raw = await new Promise((resolve, reject) => {
+      const parts = [];
+      req.on("data", (d) => parts.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
+      req.on("end", () => resolve(Buffer.concat(parts).toString("utf-8")));
+      req.on("error", reject);
+    });
+    obj = parse(raw || "{}");
+  }
+  return obj;
+}
+
+async function handleLibrary(req, res, url) {
+  const sql = getSql();
+  if (!sql) {
+    send(res, 503, { error: "Database not configured. Set DATABASE_URL (Neon) in Vercel env vars — library is using on-device storage meanwhile." });
+    return;
+  }
+  try {
+    await ensureLibraryTable(sql);
+
+    if (req.method === "GET") {
+      const filename = url.searchParams.get("filename") || url.searchParams.get("file");
+      if (filename) {
+        const rows = await sql`SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at FROM extractions WHERE filename = ${filename}`;
+        if (!rows.length) { send(res, 404, { error: "Not found in library: " + filename }); return; }
+        send(res, 200, { item: rows[0] });
+        return;
+      }
+      const rows = await sql`SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at FROM extractions ORDER BY updated_at DESC LIMIT 50`;
+      send(res, 200, { items: rows });
+      return;
+    }
+
+    if (req.method === "POST") {
+      const body = await readJsonBody(req);
+      const filename = String(body.filename || "").trim();
+      const text = typeof body.text === "string" ? body.text : "";
+      if (!filename) { send(res, 400, { error: "filename is required" }); return; }
+      if (!text.trim()) { send(res, 400, { error: "text is required" }); return; }
+      if (text.length > 5000000) { send(res, 413, { error: "text too large (max ~5MB)" }); return; }
+      const genre = body.genre ? String(body.genre).slice(0, 200) : null;
+      const subtype = body.subtype ? String(body.subtype).slice(0, 200) : null;
+      const wordCount = Number.isFinite(Number(body.wordCount)) && body.wordCount != null ? Math.trunc(Number(body.wordCount)) : null;
+      const chunkCount = Number.isFinite(Number(body.chunks)) && body.chunks != null ? Math.trunc(Number(body.chunks)) : null;
+      const rows = await sql`
+        INSERT INTO extractions (filename, genre, subtype, word_count, chunks, text)
+        VALUES (${filename}, ${genre}, ${subtype}, ${wordCount}, ${chunkCount}, ${text})
+        ON CONFLICT (filename) DO UPDATE SET
+          genre = EXCLUDED.genre, subtype = EXCLUDED.subtype,
+          word_count = EXCLUDED.word_count, chunks = EXCLUDED.chunks,
+          text = EXCLUDED.text, updated_at = now()
+        RETURNING filename, genre, subtype, word_count, chunks, created_at, updated_at`;
+      send(res, 200, { ok: true, item: rows[0] });
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      const filename = url.searchParams.get("filename") || url.searchParams.get("file");
+      if (!filename) { send(res, 400, { error: "filename query param is required" }); return; }
+      const rows = await sql`DELETE FROM extractions WHERE filename = ${filename} RETURNING filename`;
+      send(res, 200, { ok: true, deleted: rows.length });
+      return;
+    }
+
+    send(res, 405, { error: "Method not allowed for /api/library. Use GET, POST or DELETE." });
+  } catch (err) {
+    console.error("Library error:", err);
+    if (err.status) send(res, err.status, { error: err.message });
+    else send(res, 500, { error: "Database error: " + err.message });
+  }
+}
+
 module.exports = async function handler(req, res) {
   // CORS
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -566,6 +698,18 @@ module.exports = async function handler(req, res) {
     res.writeHead(204);
     res.end();
     return;
+  }
+
+  // Library endpoints live in this same handler (also mounted as
+  // api/library.js). Branch before the /api/extract health/POST logic.
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url, "http://" + (req.headers.host || "localhost"));
+  } catch (e) {
+    parsedUrl = new URL("http://localhost/");
+  }
+  if (parsedUrl.pathname === "/api/library" || parsedUrl.pathname.startsWith("/api/library/")) {
+    return handleLibrary(req, res, parsedUrl);
   }
 
   // Health check: open /api/extract in a browser to see which env vars
@@ -581,10 +725,9 @@ module.exports = async function handler(req, res) {
       budgetMs: REQUEST_BUDGET_MS,
       maxTokensDefault: 2000,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
-      // Only NVIDIA_API_KEY (+ optional NVIDIA_MODEL) are required now.
-      // No database/Redis: the library lives in the browser (localStorage).
+      hasDatabaseUrl: !!databaseUrl(),
       relevantEnvVarNames: Object.keys(process.env)
-        .filter((k) => /^NVIDIA_(API_KEY|MODEL)$/.test(k))
+        .filter((k) => /^NVIDIA_(API_KEY|MODEL)$/.test(k) || /DATABASE_URL$|POSTGRES|NEON/.test(k))
         .sort(),
     });
     return;
@@ -815,7 +958,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "cull-ui-1";
+const BUILD_TAG = "dblibrary-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);

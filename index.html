@@ -548,20 +548,54 @@
       }
     }
 
-    function renderLibrary() {
+    // Library: database (Neon via /api/library) when configured, with the
+    // localStorage copy as the on-device fallback. Completed extractions
+    // are saved to both; the Library view merges them (server first).
+    let libraryView = [];
+
+    async function fetchServerLibrary() {
+      try {
+        const resp = await fetch('/api/library');
+        if (!resp.ok) return null; // e.g. 503 = database not configured yet
+        const data = await resp.json();
+        return Array.isArray(data.items) ? data.items : null;
+      } catch (e) { return null; }
+    }
+
+    async function saveToServerLibrary(entry) {
+      const resp = await fetch('/api/library', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry)
+      });
+      if (!resp.ok) {
+        const t = await resp.text().catch(() => '');
+        throw new Error('Library save failed (HTTP ' + resp.status + '): ' + t.slice(0, 200));
+      }
+      return resp.json();
+    }
+
+    async function renderLibrary() {
       const list = document.getElementById('library-list');
-      const items = loadLibrary();
-      
-      if (!items.length) {
+      list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Loading library…</div>';
+      const local = loadLibrary();
+      const server = await fetchServerLibrary();
+      const serverFiles = new Set((server || []).map(i => i.filename));
+      libraryView = [
+        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, createdAt: i.updated_at || i.created_at, source: 'server' })),
+        ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device' }))
+      ];
+
+      if (!libraryView.length) {
         list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>';
         return;
       }
-      
-      list.innerHTML = items.map((item, idx) => `
+
+      list.innerHTML = libraryView.map((item, idx) => `
         <div class="library-item">
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
-            <div class="item-meta">${item.genre || 'Book'} · ${new Date(item.createdAt).toLocaleDateString()}</div>
+            <div class="item-meta">${escapeHtml(item.genre || 'Book')} · ${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
           </div>
           <div class="item-actions">
             <button class="btn-outline btn-accent" onclick="openReader(${idx})">Read</button>
@@ -571,11 +605,15 @@
       `).join('');
     }
 
-    function deleteItem(idx) {
+    async function deleteItem(idx) {
       if (!confirm('Delete this extraction?')) return;
-      const items = loadLibrary();
-      items.splice(idx, 1);
-      localStorage.setItem(LIB_KEY, JSON.stringify(items));
+      const item = libraryView[idx];
+      if (!item) return;
+      if (item.source === 'server') {
+        try { await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { method: 'DELETE' }); } catch (e) {}
+      }
+      const items = loadLibrary().filter(i => i.filename !== item.filename);
+      try { localStorage.setItem(LIB_KEY, JSON.stringify(items)); } catch (e) {}
       renderLibrary();
     }
 
@@ -584,15 +622,26 @@
     const modalTitle = document.getElementById('modal-title');
     const modalContent = document.getElementById('modal-content');
     
-    window.openReader = function(idx) {
-      const items = loadLibrary();
-      const item = items[idx];
+    window.openReader = async function(idx) {
+      const item = libraryView[idx] || loadLibrary()[idx];
       if (!item) return;
-      
+
       modalTitle.textContent = item.filename;
-      modalContent.innerHTML = formatContent(item.text);
+      modalContent.innerHTML = '<p>Loading…</p>';
       modal.classList.add('active');
       document.body.style.overflow = 'hidden';
+      try {
+        let text = item.text;
+        if (item.source === 'server' || !text) {
+          const resp = await fetch('/api/library?filename=' + encodeURIComponent(item.filename));
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.item) throw new Error(data.error || 'Not found in library');
+          text = data.item.text;
+        }
+        modalContent.innerHTML = formatContent(text);
+      } catch (e) {
+        modalContent.innerHTML = '<p>' + escapeHtml(e.message) + '</p>';
+      }
     };
 
     document.getElementById('close-modal').addEventListener('click', () => {
@@ -765,6 +814,15 @@
           saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now() });
         }
         if (fatal && doneCount === 0) throw fatal;
+
+        // Sync the finished extraction to the database library (non-fatal:
+        // localStorage already holds it; 503 simply means DB not set up yet).
+        try {
+          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), genre, chunks: total, doneCount });
+          statusText.textContent = 'Extraction complete — saved to library.';
+        } catch (e) {
+          console.warn('Server library save skipped:', e.message);
+        }
 
         progressBar.style.width = '100%';
         statusText.textContent = 'Extraction complete!';
