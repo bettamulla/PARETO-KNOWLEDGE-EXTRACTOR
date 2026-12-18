@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pareto Knowledge Extractor</title>
   <style>
     :root {
@@ -16,6 +16,11 @@
       --border: #2a2a3a;
       --nav-height: 60px;
       --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+      /* Cull layer palette — paper, ink, hairlines */
+      --paper: #f7f5f0;
+      --paper-reader: #fffef9;
+      --ink: #16150f;
+      --line: #ddd8cd;
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -340,12 +345,97 @@
       .reader-container { padding: 1.5rem 1rem; font-size: 1rem; }
       .item-actions { flex-direction: row; }
     }
+
+    /* ================= Cull layer =================
+       Minimal editorial reduction: paper ground, ink text, hairline
+       rules, serif reading type, no cards/shadows/emoji. Same layout,
+       same logic, same thesis — the UI itself is culled to essentials. */
+    body { background: var(--paper); color: var(--ink); }
+    .container { max-width: 680px; padding-top: 2.75rem; }
+    header { border-bottom: 1px solid var(--ink); margin-bottom: 2.5rem; }
+    .eyebrow {
+      font-size: 0.68rem; letter-spacing: 0.22em; text-transform: uppercase;
+      color: var(--muted); margin: 0 0 0.75rem 0;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 2.4rem; font-weight: 400; letter-spacing: -0.01em; line-height: 1.1;
+    }
+    .subtitle {
+      font-family: Georgia, serif; font-style: italic; color: #6e6a5f; margin-bottom: 1.5rem;
+    }
+    .nav-icon { display: none; }
+    .upload-card {
+      background: transparent; border: none; border-radius: 0;
+      padding: 0 0 2rem 0; margin-bottom: 2rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .file-input {
+      background: transparent; border: 1px dashed #b9b3a4; border-radius: 2px;
+      font-family: Georgia, serif; font-style: italic; color: var(--ink);
+      padding: 2.25rem 1rem;
+    }
+    .file-input:hover, .file-input:focus { border-color: var(--ink); background: rgba(22,21,15,0.03); }
+    button.primary {
+      background: var(--ink); color: var(--paper); border-radius: 2px; box-shadow: none;
+      text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.8rem; font-weight: 500;
+      padding: 1rem;
+    }
+    button.primary:hover { background: #2c2a20; }
+    .progress-bar-bg { height: 2px; background: var(--line); border-radius: 0; }
+    .progress-bar-fill { background: var(--ink); transition: width 0.3s ease; }
+    .status-text {
+      text-align: left; font-size: 0.68rem; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .result-header h3 {
+      font-family: Georgia, serif; font-weight: 400; font-size: 1.3rem;
+    }
+    .reader-container {
+      background: var(--paper-reader); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 2px; box-shadow: none;
+      max-height: none; overflow: visible; padding: 2rem 1.75rem;
+    }
+    .reader-container h1, .reader-container h2, .reader-container h3, .reader-container h4 {
+      font-family: Georgia, serif; font-weight: 400; border-bottom: 1px solid var(--line);
+    }
+    .reader-container ul { margin: 0 0 1.25rem 1.25rem; padding: 0; }
+    .reader-container li { margin-bottom: 0.4rem; }
+    .reader-container blockquote {
+      border-left: 2px solid var(--ink); margin: 1.25rem 0; padding-left: 1rem;
+      font-style: italic; color: #3d3a31;
+    }
+    .reader-container hr { border: none; border-top: 1px solid var(--line); margin: 2rem 0; }
+    .note-line {
+      font-family: system-ui, sans-serif; font-size: 0.8rem; font-style: italic;
+      color: #8a8577; border-left: 2px solid var(--line);
+      padding: 0.35rem 0.75rem; margin: 1rem 0; background: rgba(22,21,15,0.03);
+    }
+    .library-item {
+      background: transparent; border: none; border-bottom: 1px solid var(--line);
+      border-radius: 0; padding: 1.25rem 0;
+    }
+    .item-info h4 { font-family: Georgia, serif; font-weight: 400; font-size: 1.15rem; }
+    .btn-outline { border: 1px solid var(--line); border-radius: 2px; color: var(--ink); background: transparent; }
+    .btn-outline:hover { background: rgba(22,21,15,0.04); border-color: var(--ink); }
+    .btn-accent { border-color: var(--ink); color: var(--ink); }
+    .btn-accent:hover { background: var(--ink); color: var(--paper); }
+    nav { background: var(--paper); border-top: 1px solid var(--ink); }
+    .nav-item {
+      text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.68rem;
+      color: var(--muted); font-weight: 500;
+    }
+    .nav-item.active { color: var(--ink); }
+    .modal { background: var(--paper); }
+    .modal-header { border-bottom: 1px solid var(--ink); }
+    .modal-body { padding: 1rem 1rem 3rem 1rem; }
   </style>
 </head>
 <body>
 
   <div class="container">
     <header>
+      <p class="eyebrow">Pareto Extraction</p>
       <h1>Pareto Extractor</h1>
       <p class="subtitle">Get the 20% that gives you 80% of the value.</p>
     </header>
@@ -437,8 +527,8 @@
     const fileLabel = document.getElementById('file-label');
     fileInput.addEventListener('change', () => {
       if (fileInput.files.length) {
-        fileLabel.innerHTML = '📄<br>' + fileInput.files[0].name;
-        fileLabel.style.borderColor = 'var(--accent)';
+        fileLabel.textContent = fileInput.files[0].name;
+        fileLabel.style.borderColor = 'var(--ink)';
       }
     });
 
@@ -515,15 +605,95 @@
       return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     
+    // Bold/italic on already-escaped text (no raw HTML from the model survives).
+    function inlineFormat(escaped) {
+      return escaped
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    }
+
+    // Turn error-ish extraction lines into calm notes instead of raw
+    // "(Error: ...)" / "_(skipped: ...)_" text sitting mid-book.
+    function noteText(line) {
+      let t = line.trim().replace(/^_+/, '').replace(/_+$/, '');
+      t = t.replace(/^\(\s*/, '').replace(/\)\s*$/, '');
+      t = t.replace(/^Error:\s*/i, '');
+      if (/^skipped:/i.test(t)) t = 'Section not extracted — ' + t.replace(/^skipped:\s*/i, '');
+      else if (/^truncated:/i.test(t)) t = 'Partial section — ' + t.replace(/^truncated:\s*/i, '');
+      if (/no response from nvidia api/i.test(t)) t = 'Section not extracted — the model returned no text for this section.';
+      return t;
+    }
+
+    function isNoteLine(trimmed) {
+      return /^_?\(?(skipped|truncated):/i.test(trimmed)
+        || /^_?\(?Error:/i.test(trimmed)
+        || /\(skipped:/i.test(trimmed)
+        || /^_?\(truncated:/i.test(trimmed)
+        || /\(No response from NVIDIA API\)/i.test(trimmed);
+    }
+
     function formatContent(text) {
-      // Basic markdown-like formatting for better reader view
-      return text.split('\n').map(line => {
-        if (line.startsWith('### ')) return `<h3>${escapeHtml(line.slice(4))}</h3>`;
-        if (line.startsWith('## ')) return `<h2>${escapeHtml(line.slice(3))}</h2>`;
-        if (line.startsWith('# ')) return `<h1>${escapeHtml(line.slice(2))}</h1>`;
-        if (line.trim() === '') return '<br>';
-        return `<p>${escapeHtml(line)}</p>`;
-      }).join('');
+      // Strip any reasoning leakage inherited from older saved extractions.
+      const clean = String(text || '')
+        .replace(/<think>[\s\S]*?(<\/think>|$)/gi, '')
+        .replace(/\n{3,}/g, '\n\n');
+      let html = '';
+      let inList = false;
+      const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+      for (const raw of clean.split('\n')) {
+        const trimmed = raw.trim();
+        if (isNoteLine(trimmed)) {
+          closeList();
+          html += `<div class="note-line">${escapeHtml(noteText(trimmed))}</div>`;
+          continue;
+        }
+        if (trimmed === '') { closeList(); continue; }
+        const heading = trimmed.match(/^(#{1,4})\s+(.*)$/);
+        if (heading) {
+          closeList();
+          const level = heading[1].length;
+          html += `<h${level}>${inlineFormat(escapeHtml(heading[2]))}</h${level}>`;
+          continue;
+        }
+        if (/^(-{3,}|\*\*\*+)$/.test(trimmed)) { closeList(); html += '<hr>'; continue; }
+        const listItem = trimmed.match(/^(?:[-*•]\s+|\d+[.)]\s+)(.*)$/);
+        if (listItem) {
+          if (!inList) { html += '<ul>'; inList = true; }
+          html += `<li>${inlineFormat(escapeHtml(listItem[1]))}</li>`;
+          continue;
+        }
+        closeList();
+        if (trimmed.startsWith('> ')) {
+          html += `<blockquote>${inlineFormat(escapeHtml(trimmed.slice(2)))}</blockquote>`;
+          continue;
+        }
+        html += `<p>${inlineFormat(escapeHtml(trimmed))}</p>`;
+      }
+      closeList();
+      return html || '<p></p>';
+    }
+
+    // One JSON POST with text-first parsing: platform error pages (HTML)
+    // become a readable Error with .status instead of a JSON parse crash.
+    async function postJson(payload) {
+      const resp = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const raw = await resp.text();
+      let data;
+      try { data = JSON.parse(raw); } catch (e) {
+        const err = new Error('Server returned HTTP ' + resp.status + ' — please retry this section.');
+        err.status = resp.status;
+        throw err;
+      }
+      if (data.error) {
+        const err = new Error(data.error);
+        err.status = resp.status;
+        throw err;
+      }
+      return data;
     }
 
     // Form Submission
@@ -560,44 +730,41 @@
         // 1) Probe
         statusText.textContent = 'Analyzing book...';
         progressBar.style.width = '10%';
-        const probeResp = await fetch('/api/extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...base, probe: true })
-        });
-        const probe = await probeResp.json();
-        if (probe.error) throw new Error(probe.error);
-        
+        const probe = await postJson({ ...base, probe: true });
+
         const total = probe.chunks || 1;
         const genre = probe.genre || '';
         const parts = [];
-        
-        // 2) Extraction loop
+        let doneCount = 0;
+        let fatal = null;
+
+        // 2) Extraction loop — per-section failure isolation: one bad
+        //    section becomes a quiet note and the rest still extract.
+        //    Only auth/model-config errors (401/404) stop the run.
         for (let idx = 0; idx < total; idx++) {
           const p = Math.round(10 + (idx / total) * 85);
           progressBar.style.width = p + '%';
           statusText.textContent = `Extracting section ${idx + 1} of ${total}...`;
-          
-          const resp = await fetch('/api/extract', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...base, chunkIndex: idx })
-          });
-          const data = await resp.json();
-          if (data.error) {
-            parts.push(`### Section ${idx+1}\n\n(Error: ${data.error})`);
-          } else {
+
+          try {
+            const data = await postJson({ ...base, chunkIndex: idx });
             parts.push(data.text || '');
+            doneCount++;
+          } catch (e) {
+            console.error('Section ' + (idx + 1) + ' failed:', e);
+            parts.push(`### Section ${idx + 1}\n\n_(skipped: ${e.message})_`);
+            if (e.status === 401 || e.status === 404) { fatal = e; break; }
           }
-          
+
           // Incremental update
           const currentText = parts.join('\n\n');
           resultContent.innerHTML = formatContent(currentText);
           resultView.classList.add('visible');
-          
+
           // Save progress so far
           saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now() });
         }
+        if (fatal && doneCount === 0) throw fatal;
 
         progressBar.style.width = '100%';
         statusText.textContent = 'Extraction complete!';

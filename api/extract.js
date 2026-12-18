@@ -255,6 +255,17 @@ function modelExtras(model) {
   return {};
 }
 
+function cleanModelText(text) {
+  let t = String(text || "");
+  // Strip reasoning leakage: closed <think> blocks, an unclosed block
+  // (tokens ran out mid-think), stray tags, and labelled reasoning lines.
+  t = t.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "");
+  t = t.replace(/<\/?think>/gi, "");
+  t = t.replace(/^\s*(reasoning_content|thinking process)\s*:.*$/gim, "");
+  t = t.replace(/\n{3,}/g, "\n\n");
+  return t.trim();
+}
+
 async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, useExtras = true) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
@@ -339,14 +350,18 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
       } catch (readErr) {
         if (readErr.name === "AbortError" || controller.signal.aborted) {
           if (accumulated.trim().length >= 120) {
-            console.warn("timeout on " + label + " (" + model + "): keeping " + accumulated.length + " streamed chars");
-            return accumulated + "\n\n_(truncated: model timed out; partial output kept)_";
+            const cleaned = cleanModelText(accumulated);
+            if (cleaned.length >= 120) {
+              console.warn("timeout on " + label + " (" + model + "): keeping " + cleaned.length + " streamed chars");
+              return cleaned + "\n\n_(truncated: model timed out; partial output kept)_";
+            }
           }
           throw httpError(504, "NVIDIA call timed out after " + budget + "ms for chunk: " + label + " (model " + model + ", no readable output streamed)");
         }
         throw readErr;
       }
-      if (!accumulated.trim()) {
+      accumulated = cleanModelText(accumulated);
+      if (!accumulated) {
         const e = httpError(502, "NVIDIA returned empty content (model " + model + ", finish_reason=" + (finishReason || "?") + ", reasoning_chars=" + reasoningChars + ", max_tokens=" + tokens + ")");
         e.emptyContent = true;
         throw e;
@@ -356,8 +371,9 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
 
     // Non-streaming fallback (provider ignored stream:true).
     const data = await response.json();
-    const content = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : "";
-    if (!content || !String(content).trim()) {
+    const rawContent = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : "";
+    const content = cleanModelText(rawContent || "");
+    if (!content) {
       const fr = data.choices && data.choices[0] ? data.choices[0].finish_reason : "?";
       const e = httpError(502, "NVIDIA returned empty content (model " + model + ", finish_reason=" + fr + ", max_tokens=" + tokens + ")");
       e.emptyContent = true;
@@ -612,8 +628,10 @@ module.exports = async function handler(req, res) {
     // 3. Detect genre
     const gi = detectGenre(text);
 
-    // 4. Build system prompt
-    const systemPrompt = buildSystemPrompt(gi);
+    // 4. Build system prompt (+ language rule: prevents stray-script
+    //    fragments leaking into otherwise monolingual output)
+    const systemPrompt = buildSystemPrompt(gi) +
+      "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts.";
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 
@@ -797,7 +815,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "reasoning-fix-6";
+const BUILD_TAG = "cull-ui-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
