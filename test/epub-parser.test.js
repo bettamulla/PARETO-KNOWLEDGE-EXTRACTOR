@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const JSZip = require("jszip");
-const { parseEpub, chunkBook, EpubError } = require("../epub-parser");
+const { parseEpub, parseBookBuffer, chunkBook, EpubError } = require("../epub-parser");
 
 const words = (n, w = "palabra") => Array(n).fill(w).join(" ");
 const xhtml = (body) =>
@@ -101,4 +101,48 @@ test("errors are specific: not a zip, DRM, image-only", async () => {
   assert.strictEqual((await parseEpub(fontsOnly)).wordCount, 80); // obfuscated fonts are not DRM
   const images = await makeEpub({ files: { "c.xhtml": `<img src="p1.jpg"/>` }, spine: ["c.xhtml"] });
   await assert.rejects(parseEpub(images), (e) => e.code === "NO_CONTENT");
+});
+
+test("HTML: sections split by headings", async () => {
+  const html = `<html><head><title>Doc</title></head><body><h1>Alpha</h1><p>${words(60)}</p><h2>Beta</h2><p>${words(40)}</p></body></html>`;
+  const book = await parseBookBuffer(Buffer.from(html), "doc.html");
+  assert.deepStrictEqual(book.sections.map((s) => s.title), ["Alpha", "Beta"]);
+  assert.strictEqual(book.wordCount, 100);
+});
+
+test("RTF: control words stripped, paragraphs kept", async () => {
+  const B = String.fromCharCode(92);
+  const rtf = `{${B}rtf1 ${B}ansi Hello ${B}b bold${B}b0${B} world this is rtf text.${B}par Second paragraph follows here now.}`;
+  const book = await parseBookBuffer(Buffer.from(rtf, "latin1"), "doc.rtf");
+  assert.match(book.sections.map((s) => s.text).join("\n"), /Hello bold world/);
+  assert.match(book.sections.map((s) => s.text).join("\n"), /Second paragraph/);
+});
+
+test("DOCX: paragraph text extracted via zip", async () => {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file("word/document.xml", `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello docx world this is a test paragraph with enough words to count properly today now please read</w:t></w:r></w:p></w:body></w:document>`);
+  const buf = await zip.generateAsync({ type: "nodebuffer" });
+  const book = await parseBookBuffer(buf, "doc.docx");
+  assert.match(book.sections.map((s) => s.text).join("\n"), /Hello docx world/);
+});
+
+test("FB2: sections parsed", async () => {
+  const fb2 = `<FictionBook><BookTitle>FB2 Test</BookTitle><body><section><title><p>Chapter One</p></title><p>${words(50)}</p></section><section><title><p>Chapter Two</p></title><p>${words(30)}</p></section></body></FictionBook>`;
+  const book = await parseBookBuffer(Buffer.from(fb2), "book.fb2");
+  assert.strictEqual(book.sections.length, 2);
+  assert.strictEqual(book.wordCount, 80);
+});
+
+test("real MOBI/PDF files when TEST_MOBI/TEST_PDF env set", async (t) => {
+  const fs = require("fs");
+  if (process.env.TEST_MOBI && fs.existsSync(process.env.TEST_MOBI)) {
+    const book = await parseBookBuffer(fs.readFileSync(process.env.TEST_MOBI), process.env.TEST_MOBI);
+    assert.ok(book.wordCount > 1000, "mobi wordCount " + book.wordCount);
+  }
+  if (process.env.TEST_PDF && fs.existsSync(process.env.TEST_PDF)) {
+    const book = await parseBookBuffer(fs.readFileSync(process.env.TEST_PDF), process.env.TEST_PDF);
+    assert.ok(book.wordCount > 0, "pdf wordCount " + book.wordCount);
+  }
 });

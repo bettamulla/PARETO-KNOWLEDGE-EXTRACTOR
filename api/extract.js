@@ -937,8 +937,26 @@ module.exports = async function handler(req, res) {
         label: "Words " + (i * 1000 + 1) + "-" + Math.min((i + 1) * 1000, totalWords),
         text: t,
       }));
+    } else if (["pdf", "mobi", "azw3", "azw", "prc", "docx", "html", "htm", "xhtml", "rtf", "fb2"].includes(extension)) {
+      let parsed;
+      let totalWords = 0;
+      try {
+        const { parseBookBuffer, countWords } = require("../epub-parser");
+        parsed = await parseBookBuffer(file.data, file.name);
+        totalWords = countWords(parsed.sections.map((s) => s.text).join("\n\n"));
+      } catch (e) {
+        if (e && e.code === "NO_CONTENT") { send(res, 422, { error: e.message }); return; }
+        if (e && e.code === "DRM") { send(res, 422, { error: e.message }); return; }
+        throw httpError(422, (e && e.message) || "Could not parse this file.");
+      }
+      text = parsed.sections.map((s) => s.text).join("\n\n");
+      book = { format: extension, ...(parsed.metadata || {}) };
+      chunks = chunkText(text, 1000, 100).map((t, i) => ({
+        label: "Words " + (i * 1000 + 1) + "-" + Math.min((i + 1) * 1000, totalWords),
+        text: t,
+      }));
     } else {
-      send(res, 415, { error: "Unsupported file type: ." + extension + ". Upload .epub, .txt, or .md" });
+      send(res, 415, { error: "Unsupported file type: ." + extension + ". Upload .epub, .pdf, .mobi, .azw3, .docx, .html, .rtf, .fb2, .txt, or .md" });
       return;
     }
 
@@ -1158,7 +1176,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "paginate-1";
+const BUILD_TAG = "allformats-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
