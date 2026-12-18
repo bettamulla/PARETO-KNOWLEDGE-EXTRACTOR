@@ -493,6 +493,12 @@
     .reader-nav button { padding: 0.6rem 1rem; }
     .auth-input { font-size: 1rem; }
     .modal { height: 100dvh; }
+    .genre-chip {
+      display: inline-block; border: 1px solid var(--line); border-radius: 999px;
+      padding: 0.15rem 0.6rem; margin-right: 0.5rem;
+      color: var(--muted); font-size: 0.75rem; letter-spacing: 0.02em; line-height: 1.4;
+    }
+    #genre-label { margin-top: 0.6rem; }
   </style>
 </head>
 <body>
@@ -523,6 +529,7 @@
             <div class="progress-bar-fill" id="progress-bar"></div>
           </div>
           <div class="status-text" id="status-text">Ready</div>
+          <span class="genre-chip" id="genre-label" style="display:none"></span>
         </div>
       </div>
 
@@ -754,7 +761,7 @@
         for (const item of loadLibrary()) {
           if (serverFiles.has(item.filename)) continue;
           if (item.userId && item.userId !== currentUser.id) continue;
-          try { await saveToServerLibrary({ filename: item.filename, text: item.text, genre: item.genre }); }
+          try { await saveToServerLibrary({ filename: item.filename, text: item.text, genre: item.genre, subtype: item.subtype }); }
           catch (e) { console.warn('Library sync skipped for', item.filename, e.message); }
         }
       } finally {
@@ -796,7 +803,7 @@
       }
       const serverFiles = new Set((server || []).map(i => i.filename));
       libraryView = [
-        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, createdAt: i.updated_at || i.created_at, source: 'server' })),
+        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server' })),
         ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device' }))
       ];
 
@@ -809,7 +816,7 @@
         <div class="library-item">
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
-            <div class="item-meta">${escapeHtml(item.genre || 'Book')} · ${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
+            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
           </div>
           <div class="item-actions">
             <button class="btn-outline btn-accent" onclick="openReader(${idx})">Read</button>
@@ -846,15 +853,26 @@
       document.body.style.overflow = 'hidden';
       try {
         let text = item.text;
+        let displayGenre = item.genre;
+        let displaySubtype = item.subtype;
         if (item.source === 'server' || !text) {
           const resp = await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { headers: authHeaders() });
           const data = await resp.json().catch(() => ({}));
           if (!resp.ok || !data.item) throw new Error(data.error || 'Not found in library');
           text = data.item.text;
+          displayGenre = data.item.genre || displayGenre;
+          displaySubtype = data.item.subtype || displaySubtype;
         }
         modalContent.dataset.section = '0';
         modalContent.dataset.follow = '0';
         renderReader(modalContent, text);
+        if (displayGenre) {
+          const chip = document.createElement('span');
+          chip.className = 'genre-chip';
+          chip.textContent = genreLabel(displayGenre, displaySubtype);
+          chip.style.marginBottom = '0.75rem';
+          modalContent.prepend(chip);
+        }
       } catch (e) {
         modalContent.innerHTML = '<p>' + escapeHtml(e.message) + '</p>';
       }
@@ -1018,7 +1036,22 @@
     const resultView = document.getElementById('result-view');
     const resultContent = document.getElementById('result-content');
     const resultMeta = document.getElementById('result-meta');
+    const genreLabelEl = document.getElementById('genre-label');
     const countWords = (t) => (String(t).match(/\S+/g) || []).length;
+
+    // Human-readable label for the detected genre (extraction + library).
+    function genreLabel(genre, subtype) {
+      const g = String(genre || '').toLowerCase();
+      if (g === 'manga') return 'Manga';
+      if (g === 'fiction') return 'Fiction';
+      if (g === 'non-fiction') {
+        const s = String(subtype || '');
+        if (s.includes('history')) return 'History / Memoir';
+        if (s.includes('business') || s.includes('self-help')) return 'Business / Self-help';
+        return 'Non-fiction';
+      }
+      return genre ? String(genre) : 'Book';
+    }
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1049,6 +1082,11 @@
 
         const total = probe.chunks || 1;
         const genre = probe.genre || '';
+        const subtype = probe.subtype || '';
+        if (genreLabelEl) {
+          genreLabelEl.textContent = genreLabel(genre, subtype);
+          genreLabelEl.style.display = genre ? 'inline-block' : 'none';
+        }
         const bookWords = probe.wordCount || 0;
         resultMeta.textContent = '';
         delete resultContent.dataset.follow;
@@ -1103,7 +1141,7 @@
             : `${cw.toLocaleString()} words`;
 
           // Save progress so far
-          saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+          saveToLibrary({ filename: file.name, text: currentText, genre, subtype, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
         }
         if (fatal && doneCount === 0) throw fatal;
 
@@ -1156,7 +1194,7 @@
         // Sync the finished extraction to the database library (non-fatal:
         // localStorage already holds it; 503 simply means DB not set up yet).
         try {
-          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), genre, chunks: total, doneCount });
+          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), genre, subtype, chunks: total, doneCount });
           statusText.textContent = 'Extraction complete — saved to library.';
         } catch (e) {
           console.warn('Server library save skipped:', e.message);
