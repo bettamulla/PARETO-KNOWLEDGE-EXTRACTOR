@@ -3,7 +3,7 @@
 
 const Busboy = require("busboy");
 const JSZip = require("jszip");
-const { neon } = require("@neondatabase/serverless");
+const { Pool } = require("pg");
 
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -534,7 +534,7 @@ function consolidateResults(results, gi) {
   return combined;
 }
 
-// Server-side library copy lives in Neon (see handleLibrary below);
+// Server-side library copy lives in Supabase Postgres (see handleLibrary below);
 // the browser localStorage copy remains the offline/device fallback.
 
 // Preferred EPUB path: spine-order parser with chapter-aware chunking.
@@ -558,42 +558,71 @@ async function extractEpubBook(epubBuffer) {
 }
 
 // ---------------------------------------------------------------------------
-// Database library (Neon Postgres via @neondatabase/serverless HTTP driver)
+// Database library (Supabase Postgres via node-postgres `pg`)
 // The browser localStorage library remains the offline/device copy; when
-// DATABASE_URL is configured, completed extractions also land here so the
-// library follows the account across devices. Table auto-creates on first
-// use. Without DATABASE_URL the /api/library endpoints return 503 and the
-// UI gracefully falls back to localStorage-only.
+// a Supabase connection string is configured, completed extractions also
+// land here so the library follows the account across devices. Table
+// auto-creates on first use. Without a database URL the /api/library
+// endpoints return 503 and the UI gracefully falls back to localStorage.
+//
+// Connection: use the Supabase "Transaction pooler" or "Session pooler"
+// URI (Project Settings -> Database -> Connection pooling / Connect).
+// Set it as DATABASE_URL (aliases SUPABASE_DATABASE_URL / POSTGRES_URL /
+// DIRECT_URL also accepted). Server-side only; never exposed to browser.
 // ---------------------------------------------------------------------------
-let sqlClient = null;
-let sqlUrlUsed = null;
+let pgPool = null;
+let pgPoolUrl = null;
 let tableReady = null;
 
 function databaseUrl() {
   return (
     process.env.DATABASE_URL ||
-    process.env.NEON_DATABASE_URL ||
+    process.env.SUPABASE_DATABASE_URL ||
     process.env.POSTGRES_URL ||
     process.env.POSTGRES_PRISMA_URL ||
+    process.env.DIRECT_URL ||
     ""
   );
 }
 
-function getSql() {
+function getPool() {
   const url = databaseUrl();
   if (!url) return null;
-  if (!sqlClient || sqlUrlUsed !== url) {
-    sqlClient = neon(url);
-    sqlUrlUsed = url;
+  if (!pgPool || pgPoolUrl !== url) {
+    if (pgPool) pgPool.end().catch(() => {});
+    let ssl;
+    try {
+      const u = new URL(url);
+      const mode = u.searchParams.get("sslmode");
+      if (mode && mode !== "disable") ssl = { rejectUnauthorized: false };
+      else if (!mode && /(supabase\.co|supabase\.com|neon\.tech)/.test(u.hostname)) ssl = { rejectUnauthorized: false };
+    } catch (e) { /* plain config objects/localhost: leave ssl unset */ }
+    pgPool = new Pool({
+      connectionString: url,
+      ...(ssl ? { ssl } : {}),
+      max: 2, // serverless: keep per-instance connections tiny; pooler handles fan-in
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 10000,
+      allowExitOnIdle: true,
+    });
+    pgPool.on("error", (e) => console.error("pg pool error:", e.message));
+    pgPoolUrl = url;
     tableReady = null;
   }
-  return sqlClient;
+  return pgPool;
 }
 
-function ensureLibraryTable(sql) {
+async function dbQuery(text, params = []) {
+  const pool = getPool();
+  if (!pool) throw httpError(503, "Database not configured. Set DATABASE_URL to your Supabase Postgres connection string.");
+  const res = await pool.query(text, params);
+  return res.rows;
+}
+
+function ensureLibraryTable() {
   if (!tableReady) {
     tableReady = (async () => {
-      await sql`
+      await dbQuery(`
         CREATE TABLE IF NOT EXISTS extractions (
           id BIGSERIAL PRIMARY KEY,
           filename TEXT NOT NULL UNIQUE,
@@ -604,8 +633,8 @@ function ensureLibraryTable(sql) {
           text TEXT NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-        )`;
-      await sql`CREATE INDEX IF NOT EXISTS idx_extractions_updated_at ON extractions (updated_at DESC)`;
+        )`);
+      await dbQuery(`CREATE INDEX IF NOT EXISTS idx_extractions_updated_at ON extractions (updated_at DESC)`);
       return true;
     })().catch((e) => { tableReady = null; throw e; });
   }
@@ -632,23 +661,23 @@ async function readJsonBody(req) {
 }
 
 async function handleLibrary(req, res, url) {
-  const sql = getSql();
-  if (!sql) {
-    send(res, 503, { error: "Database not configured. Set DATABASE_URL (Neon) in Vercel env vars — library is using on-device storage meanwhile." });
+  const pool = getPool();
+  if (!pool) {
+    send(res, 503, { error: "Database not configured. Set DATABASE_URL to your Supabase Postgres connection string in Vercel env vars — library is using on-device storage meanwhile." });
     return;
   }
   try {
-    await ensureLibraryTable(sql);
+    await ensureLibraryTable();
 
     if (req.method === "GET") {
       const filename = url.searchParams.get("filename") || url.searchParams.get("file");
       if (filename) {
-        const rows = await sql`SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at FROM extractions WHERE filename = ${filename}`;
+        const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at FROM extractions WHERE filename = $1", [filename]);
         if (!rows.length) { send(res, 404, { error: "Not found in library: " + filename }); return; }
         send(res, 200, { item: rows[0] });
         return;
       }
-      const rows = await sql`SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at FROM extractions ORDER BY updated_at DESC LIMIT 50`;
+      const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at FROM extractions ORDER BY updated_at DESC LIMIT 50");
       send(res, 200, { items: rows });
       return;
     }
@@ -664,14 +693,16 @@ async function handleLibrary(req, res, url) {
       const subtype = body.subtype ? String(body.subtype).slice(0, 200) : null;
       const wordCount = Number.isFinite(Number(body.wordCount)) && body.wordCount != null ? Math.trunc(Number(body.wordCount)) : null;
       const chunkCount = Number.isFinite(Number(body.chunks)) && body.chunks != null ? Math.trunc(Number(body.chunks)) : null;
-      const rows = await sql`
-        INSERT INTO extractions (filename, genre, subtype, word_count, chunks, text)
-        VALUES (${filename}, ${genre}, ${subtype}, ${wordCount}, ${chunkCount}, ${text})
-        ON CONFLICT (filename) DO UPDATE SET
-          genre = EXCLUDED.genre, subtype = EXCLUDED.subtype,
-          word_count = EXCLUDED.word_count, chunks = EXCLUDED.chunks,
-          text = EXCLUDED.text, updated_at = now()
-        RETURNING filename, genre, subtype, word_count, chunks, created_at, updated_at`;
+      const rows = await dbQuery(
+        `INSERT INTO extractions (filename, genre, subtype, word_count, chunks, text)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (filename) DO UPDATE SET
+           genre = EXCLUDED.genre, subtype = EXCLUDED.subtype,
+           word_count = EXCLUDED.word_count, chunks = EXCLUDED.chunks,
+           text = EXCLUDED.text, updated_at = now()
+         RETURNING filename, genre, subtype, word_count, chunks, created_at, updated_at`,
+        [filename, genre, subtype, wordCount, chunkCount, text]
+      );
       send(res, 200, { ok: true, item: rows[0] });
       return;
     }
@@ -679,7 +710,7 @@ async function handleLibrary(req, res, url) {
     if (req.method === "DELETE") {
       const filename = url.searchParams.get("filename") || url.searchParams.get("file");
       if (!filename) { send(res, 400, { error: "filename query param is required" }); return; }
-      const rows = await sql`DELETE FROM extractions WHERE filename = ${filename} RETURNING filename`;
+      const rows = await dbQuery("DELETE FROM extractions WHERE filename = $1 RETURNING filename", [filename]);
       send(res, 200, { ok: true, deleted: rows.length });
       return;
     }
@@ -731,7 +762,7 @@ module.exports = async function handler(req, res) {
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       hasDatabaseUrl: !!databaseUrl(),
       relevantEnvVarNames: Object.keys(process.env)
-        .filter((k) => /^NVIDIA_(API_KEY|MODEL)$/.test(k) || /DATABASE_URL$|POSTGRES|NEON/.test(k))
+        .filter((k) => /^NVIDIA_(API_KEY|MODEL)$/.test(k) || /DATABASE_URL$|POSTGRES|SUPABASE|DIRECT_URL/.test(k))
         .sort(),
     });
     return;
@@ -962,7 +993,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "dblibrary-1";
+const BUILD_TAG = "supabase-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
