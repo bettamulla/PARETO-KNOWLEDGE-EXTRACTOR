@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -468,6 +468,31 @@
       .reader-container { font-size: 1.05rem; line-height: 1.9; padding: 1.5rem 1.1rem; }
       h1 { font-size: 1.6rem; }
     }
+
+    /* ============ Mobile hardening ============
+       Locked horizontally (no left/right pan or overflow), invisible
+       scrollbars, safe-area aware, generous tap targets. */
+    html {
+      -webkit-text-size-adjust: 100%;
+      scrollbar-width: none;
+      overscroll-behavior: none;
+    }
+    body {
+      overflow-x: hidden;
+      overflow-x: clip;
+      overscroll-behavior-x: none;
+      touch-action: pan-y;
+    }
+    * { scrollbar-width: none; }
+    *::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    .container { padding-top: calc(2.75rem + env(safe-area-inset-top, 0px)); }
+    h1, h2, h3, h4, p, li, .reader-container, .reader-container * { overflow-wrap: break-word; }
+    #file-label { overflow-wrap: anywhere; }
+    button, .btn-outline, .nav-item, .auth-input { touch-action: manipulation; }
+    .btn-outline, .reader-nav button, #copy-btn, .close-modal { min-height: 44px; }
+    .reader-nav button { padding: 0.6rem 1rem; }
+    .auth-input { font-size: 1rem; }
+    .modal { height: 100dvh; }
   </style>
 </head>
 <body>
