@@ -277,6 +277,33 @@ function modelExtras(model) {
   return {};
 }
 
+// Hard density enforcement: models ignore word targets against long
+// framework prompts (observed ~450 words/section despite a 180-word
+// instruction). Trim to a word budget at a line/sentence boundary so
+// density holds regardless of model compliance.
+function limitWords(text, maxWords = 210) {
+  const all = text.match(/\S+/g) || [];
+  if (all.length <= maxWords) return text;
+  const out = [];
+  let count = 0;
+  for (const line of text.split("\n")) {
+    const lw = (line.match(/\S+/g) || []).length;
+    if (count + lw > maxWords) {
+      if (count < maxWords * 0.6 && lw > 0) {
+        let partial = (line.match(/\S+/g) || []).slice(0, maxWords - count).join(" ");
+        const stop = Math.max(partial.lastIndexOf(". "), partial.lastIndexOf("! "), partial.lastIndexOf("? "));
+        if (stop > 40) partial = partial.slice(0, stop + 1);
+        out.push(partial);
+      }
+      break;
+    }
+    out.push(line);
+    count += lw;
+    if (count >= maxWords) break;
+  }
+  return out.join("\n").trim();
+}
+
 function cleanModelText(text) {
   let t = String(text || "");
   // Strip reasoning leakage: closed <think> blocks, an unclosed block
@@ -285,7 +312,7 @@ function cleanModelText(text) {
   t = t.replace(/<\/?think>/gi, "");
   t = t.replace(/^\s*(reasoning_content|thinking process)\s*:.*$/gim, "");
   t = t.replace(/\n{3,}/g, "\n\n");
-  return t.trim();
+  return limitWords(t.trim());
 }
 
 async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, useExtras = true) {
@@ -922,7 +949,7 @@ module.exports = async function handler(req, res) {
     //    fragments leaking into otherwise monolingual output)
     const extractionPrompt = buildSystemPrompt(gi) +
       "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
-      "\n\nDENSITY: The final extraction must total only about 15-20% of the book. For this chunk, output ONLY the highest-value points as tight bullets, roughly 120-180 words total. Skip generic core-message summaries and repetition of the framework; prefer sharp, specific takeaways a reader cannot get elsewhere.";
+      "\n\nOUTPUT CONTRACT (this overrides the framework headings above): ignore CORE MESSAGE / VITAL / ACTIONABLE / INSIGHTS / DISTILLATION headings. Output ONLY 4-6 tight bullets of the highest-value points from this chunk, at most 35 words per bullet and at most 180 words in total. No introduction, no summary paragraphs, no repetition. The whole-book extraction must total only about 15-20% of the book's length.";
     const systemPrompt = typeof file.cullText === "string"
       ? "ROLE: GLOBAL CULLER — second pass over candidate extraction notes from one part of a book.\n" +
         "Keep ONLY the highest-value points (roughly the top 60%): drop anything already covered by the earlier kept themes below, merge overlapping points, and cut weak or repetitive material. Add NO new facts that are not in the candidate notes. Output tight bullets only, roughly 70-110 words, in the same language as the notes. Do not mix languages or scripts.\n\n" +
@@ -1131,7 +1158,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "secondpass-1";
+const BUILD_TAG = "paginate-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);

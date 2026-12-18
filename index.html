@@ -411,6 +411,13 @@
       color: #8a8577; border-left: 2px solid var(--line);
       padding: 0.35rem 0.75rem; margin: 1rem 0; background: rgba(22,21,15,0.03);
     }
+    .reader-nav {
+      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+      margin-bottom: 1rem; font-family: system-ui, sans-serif; font-size: 0.72rem;
+      letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted);
+    }
+    .reader-nav button { flex: none; padding: 0.4rem 0.8rem; }
+    .reader-nav button:disabled { opacity: 0.35; }
     .library-item {
       background: transparent; border: none; border-bottom: 1px solid var(--line);
       border-radius: 0; padding: 1.25rem 0;
@@ -799,7 +806,9 @@
           if (!resp.ok || !data.item) throw new Error(data.error || 'Not found in library');
           text = data.item.text;
         }
-        modalContent.innerHTML = formatContent(text);
+        modalContent.dataset.section = '0';
+        modalContent.dataset.follow = '0';
+        renderReader(modalContent, text);
       } catch (e) {
         modalContent.innerHTML = '<p>' + escapeHtml(e.message) + '</p>';
       }
@@ -883,6 +892,54 @@
       return html || '<p></p>';
     }
 
+    // Paginated reading: split on ### section headings and show one
+    // section per page (no infinite scroll). During extraction the view
+    // follows the newest section unless the reader navigated back.
+    function splitSections(text) {
+      const parts = [];
+      let title = 'Extraction';
+      let body = [];
+      const flush = () => {
+        const b = body.join('\n').trim();
+        if (b) parts.push({ title, body: b });
+      };
+      for (const raw of String(text || '').split('\n')) {
+        const m = raw.match(/^###\s+(.*)$/);
+        if (m) { flush(); title = m[1].trim(); body = []; }
+        else body.push(raw);
+      }
+      flush();
+      if (!parts.length) parts.push({ title: 'Extraction', body: '' });
+      return parts;
+    }
+
+    function renderReader(el, text) {
+      el._rawText = String(text || '');
+      const sections = splitSections(el._rawText);
+      let idx = parseInt(el.dataset.section || '0', 10) || 0;
+      const follow = el.dataset.follow !== '0';
+      if (follow || idx >= sections.length) idx = Math.max(0, sections.length - 1);
+      el.dataset.section = idx;
+      const s = sections[idx] || { title: 'Extraction', body: '' };
+      const nav = sections.length > 1
+        ? `<div class="reader-nav"><button type="button" class="btn-outline" data-nav="-1" ${idx === 0 ? 'disabled' : ''}>← Prev</button><span>Section ${idx + 1} / ${sections.length}</span><button type="button" class="btn-outline" data-nav="1" ${idx === sections.length - 1 ? 'disabled' : ''}>Next →</button></div>`
+        : '';
+      el.innerHTML = nav + `<h3>${escapeHtml(s.title)}</h3>` + formatContent(s.body);
+    }
+
+    if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('[data-nav]') : null;
+      if (!btn || btn.disabled) return;
+      const el = btn.closest('.reader-container');
+      if (!el || typeof el._rawText !== 'string') return;
+      const sections = splitSections(el._rawText);
+      let idx = (parseInt(el.dataset.section || '0', 10) || 0) + parseInt(btn.dataset.nav, 10);
+      idx = Math.max(0, Math.min(sections.length - 1, idx));
+      el.dataset.section = idx;
+      el.dataset.follow = '0';
+      renderReader(el, el._rawText);
+    });
+
     // One JSON POST with text-first parsing: platform error pages (HTML)
     // become a readable Error with .status instead of a JSON parse crash.
     async function postJson(payload) {
@@ -948,6 +1005,8 @@
         const genre = probe.genre || '';
         const bookWords = probe.wordCount || 0;
         resultMeta.textContent = '';
+        delete resultContent.dataset.follow;
+        resultContent.dataset.section = '0';
         const parts = [];
         let doneCount = 0;
         let fatal = null;
@@ -989,7 +1048,8 @@
 
           // Incremental update
           const currentText = parts.join('\n\n');
-          resultContent.innerHTML = formatContent(currentText);
+          resultContent.innerHTML = '';
+          renderReader(resultContent, currentText);
           resultView.classList.add('visible');
           const cw = countWords(currentText);
           resultMeta.textContent = bookWords
@@ -1037,7 +1097,7 @@
               priorThemes = (priorThemes + '\n' + best).slice(-3000);
             }
             const culledText = culledParts.join('\n\n');
-            resultContent.innerHTML = formatContent(culledText);
+            renderReader(resultContent, culledText);
             resultView.classList.add('visible');
             const cw2 = countWords(culledText);
             resultMeta.textContent = bookWords
@@ -1078,7 +1138,7 @@
     });
 
     document.getElementById('copy-btn').addEventListener('click', () => {
-      const text = resultContent.innerText;
+      const text = resultContent._rawText || resultContent.innerText;
       navigator.clipboard.writeText(text).then(() => {
         const oldText = document.getElementById('copy-btn').textContent;
         document.getElementById('copy-btn').textContent = 'Copied!';
