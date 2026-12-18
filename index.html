@@ -1067,11 +1067,12 @@
       return genre ? String(genre) : 'Book';
     }
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const file = fileInput.files[0];
-      if (!file) return;
+    // Files submitted while another extraction is running wait in this
+    // queue and run one after another.
+    const extractionQueue = [];
+    let extractionRunning = false;
 
+    async function runExtraction(file) {
       extractionCancelled = false;
       const ac = new AbortController();
       extractionAbort = ac;
@@ -1274,6 +1275,34 @@
         submitBtn.disabled = false;
         submitBtn.textContent = 'Extract Knowledge';
         statusText.textContent = 'Failed';
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      if (!file) return;
+      if (extractionRunning) {
+        // Queue this file and run it after the current extraction.
+        extractionQueue.push(file);
+        statusText.textContent = 'Queued (' + extractionQueue.length + ' pending)';
+        return;
+      }
+      extractionRunning = true;
+      try {
+        await runExtraction(file);
+      } finally {
+        extractionRunning = false;
+        while (extractionQueue.length > 0) {
+          const next = extractionQueue.shift();
+          statusText.textContent = 'Running queued file: ' + next.name + '…';
+          extractionRunning = true;
+          try {
+            await runExtraction(next);
+          } finally {
+            extractionRunning = false;
+          }
+        }
       }
     });
 
