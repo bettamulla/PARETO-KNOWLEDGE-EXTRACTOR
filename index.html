@@ -3,24 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
   <title>Pareto Book Extractor</title>
   <style>
     :root {
       --bg: #0a0a0f;
       --bg-subtle: #12121a;
       --fg: #e8e8f0;
-      --muted: #6b6b80;
+      --muted: #aaa294;
       --accent: #c048a4;
       --accent-hover: #d058b4;
       --card: #1a1a24;
       --border: #2a2a3a;
       --nav-height: 60px;
       --safe-area-bottom: env(safe-area-inset-bottom, 0px);
-      /* Cull layer palette — paper, ink, hairlines */
-      --paper: #f7f5f0;
-      --paper-reader: #fffef9;
-      --ink: #16150f;
-      --line: #ddd8cd;
+      /* Cull layer palette — dark, warm, low-glare (ink = text on dark) */
+      --paper: #161513;
+      --paper-reader: #1e1d1a;
+      --ink: #ece7da;
+      --line: #3b3830;
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -346,23 +349,27 @@
       .item-actions { flex-direction: row; }
     }
 
-    /* ================= Cull layer =================
-       Minimal editorial reduction: paper ground, ink text, hairline
-       rules, serif reading type, no cards/shadows/emoji. Same layout,
-       same logic, same thesis — the UI itself is culled to essentials. */
-    body { background: var(--paper); color: var(--ink); }
-    .container { max-width: 680px; padding-top: 2.75rem; }
-    header { border-bottom: 1px solid var(--ink); margin-bottom: 2.5rem; }
+    /* ================= Cull layer — dark, dyslexia-friendly =================
+       Warm near-black ground (never pure black/white glare), Atkinson
+       Hyperlegible type, generous letter/word/line spacing, ragged-left
+       alignment, no italics or all-caps for reading text, short line
+       length. Same layout/logic/thesis — the UI culled to essentials. */
+    body {
+      background: var(--paper); color: var(--ink);
+      font-family: "Atkinson Hyperlegible", Verdana, system-ui, -apple-system, "Segoe UI", sans-serif;
+      letter-spacing: 0.02em; word-spacing: 0.04em; line-height: 1.7;
+    }
+    .container { max-width: 720px; padding-top: 2.75rem; }
+    header { border-bottom: 1px solid var(--line); margin-bottom: 2.5rem; }
     .eyebrow {
-      font-size: 0.68rem; letter-spacing: 0.22em; text-transform: uppercase;
+      font-size: 0.82rem; letter-spacing: 0.08em;
       color: var(--muted); margin: 0 0 0.75rem 0;
     }
     h1 {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 2.4rem; font-weight: 400; letter-spacing: -0.01em; line-height: 1.1;
+      font-size: 2rem; font-weight: 700; letter-spacing: 0.01em; line-height: 1.25;
     }
     .subtitle {
-      font-family: Georgia, serif; font-style: italic; color: #6e6a5f; margin-bottom: 1.5rem;
+      color: #b8b1a0; font-size: 1.05rem; line-height: 1.7; margin-bottom: 1.5rem;
     }
     .nav-icon { display: none; }
     .upload-card {
@@ -371,50 +378,54 @@
       border-bottom: 1px solid var(--line);
     }
     .file-input {
-      background: transparent; border: 1px dashed #b9b3a4; border-radius: 2px;
-      font-family: Georgia, serif; font-style: italic; color: var(--ink);
+      background: transparent; border: 1px dashed #6b6656; border-radius: 2px;
+      color: var(--ink); font-size: 1.05rem;
       padding: 2.25rem 1rem;
     }
-    .file-input:hover, .file-input:focus { border-color: var(--ink); background: rgba(22,21,15,0.03); }
+    .file-input:hover, .file-input:focus { border-color: var(--ink); background: rgba(236,231,218,0.05); }
     button.primary {
       background: var(--ink); color: var(--paper); border-radius: 2px; box-shadow: none;
-      text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.8rem; font-weight: 500;
-      padding: 1rem;
+      letter-spacing: 0.03em; font-size: 1rem; font-weight: 700;
+      padding: 1.05rem;
     }
-    button.primary:hover { background: #2c2a20; }
-    .progress-bar-bg { height: 2px; background: var(--line); border-radius: 0; }
+    button.primary:hover { background: #cfc8b4; }
+    .progress-bar-bg { height: 3px; background: var(--line); border-radius: 0; }
     .progress-bar-fill { background: var(--ink); transition: width 0.3s ease; }
     .status-text {
-      text-align: left; font-size: 0.68rem; letter-spacing: 0.14em;
-      text-transform: uppercase; color: var(--muted);
+      text-align: left; font-size: 0.88rem; letter-spacing: 0.02em;
+      color: var(--muted);
     }
     .result-header h3 {
-      font-family: Georgia, serif; font-weight: 400; font-size: 1.3rem;
+      font-weight: 700; font-size: 1.3rem;
     }
     .reader-container {
       background: var(--paper-reader); color: var(--ink);
+      font-family: "Atkinson Hyperlegible", Verdana, system-ui, -apple-system, "Segoe UI", sans-serif;
       border: 1px solid var(--line); border-radius: 2px; box-shadow: none;
-      max-height: none; overflow: visible; padding: 2rem 1.75rem;
+      max-height: none; overflow: visible; padding: 2rem 1.5rem;
+      font-size: 1.12rem; line-height: 1.95; letter-spacing: 0.02em; word-spacing: 0.04em;
     }
     .reader-container h1, .reader-container h2, .reader-container h3, .reader-container h4 {
-      font-family: Georgia, serif; font-weight: 400; border-bottom: 1px solid var(--line);
+      font-weight: 700; line-height: 1.4; letter-spacing: 0.02em;
+      border-bottom: 1px solid var(--line);
     }
-    .reader-container ul { margin: 0 0 1.25rem 1.25rem; padding: 0; }
-    .reader-container li { margin-bottom: 0.4rem; }
+    .reader-container p { margin-bottom: 1.5rem; }
+    .reader-container ul { margin: 0 0 1.5rem 1.4rem; padding: 0; }
+    .reader-container li { margin-bottom: 0.65rem; }
     .reader-container blockquote {
-      border-left: 2px solid var(--ink); margin: 1.25rem 0; padding-left: 1rem;
-      font-style: italic; color: #3d3a31;
+      border-left: 3px solid var(--ink); margin: 1.5rem 0; padding-left: 1rem;
+      color: #d5cfbe;
     }
     .reader-container hr { border: none; border-top: 1px solid var(--line); margin: 2rem 0; }
     .note-line {
-      font-family: system-ui, sans-serif; font-size: 0.8rem; font-style: italic;
-      color: #8a8577; border-left: 2px solid var(--line);
-      padding: 0.35rem 0.75rem; margin: 1rem 0; background: rgba(22,21,15,0.03);
+      font-size: 0.88rem;
+      color: #a79f8d; border-left: 3px solid var(--line);
+      padding: 0.4rem 0.8rem; margin: 1rem 0; background: rgba(236,231,218,0.05);
     }
     .reader-nav {
       display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-      margin-bottom: 1rem; font-family: system-ui, sans-serif; font-size: 0.72rem;
-      letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted);
+      margin-bottom: 1rem; font-size: 0.85rem;
+      letter-spacing: 0.03em; color: var(--muted);
     }
     .reader-nav button { flex: none; padding: 0.4rem 0.8rem; }
     .reader-nav button:disabled { opacity: 0.35; }
@@ -422,23 +433,23 @@
       background: transparent; border: none; border-bottom: 1px solid var(--line);
       border-radius: 0; padding: 1.25rem 0;
     }
-    .item-info h4 { font-family: Georgia, serif; font-weight: 400; font-size: 1.15rem; }
+    .item-info h4 { font-weight: 700; font-size: 1.15rem; }
     .btn-outline { border: 1px solid var(--line); border-radius: 2px; color: var(--ink); background: transparent; }
-    .btn-outline:hover { background: rgba(22,21,15,0.04); border-color: var(--ink); }
+    .btn-outline:hover { background: rgba(236,231,218,0.06); border-color: var(--ink); }
     .btn-accent { border-color: var(--ink); color: var(--ink); }
     .btn-accent:hover { background: var(--ink); color: var(--paper); }
-    nav { background: var(--paper); border-top: 1px solid var(--ink); }
+    nav { background: var(--paper); border-top: 1px solid var(--line); }
     .nav-item {
-      text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.68rem;
-      color: var(--muted); font-weight: 500;
+      letter-spacing: 0.06em; font-size: 0.82rem;
+      color: var(--muted); font-weight: 600;
     }
     .nav-item.active { color: var(--ink); }
     .modal { background: var(--paper); }
-    .modal-header { border-bottom: 1px solid var(--ink); }
+    .modal-header { border-bottom: 1px solid var(--line); }
     .modal-body { padding: 1rem 1rem 3rem 1rem; }
     /* Account (Cull-flat) */
     .account-box { border-bottom: 1px solid var(--line); padding-bottom: 1.5rem; margin-bottom: 1.5rem; }
-    .account-box h3 { font-family: Georgia, serif; font-weight: 400; margin-top: 0; }
+    .account-box h3 { font-weight: 700; margin-top: 0; }
     .account-status { font-size: 0.85rem; color: var(--muted); margin: 0 0 1rem 0; }
     .auth-input {
       width: 100%; box-sizing: border-box; padding: 0.7rem 0.75rem; margin-bottom: 0.75rem;
@@ -446,7 +457,17 @@
       color: var(--ink); font: inherit; font-size: 0.95rem;
     }
     .auth-input:focus { outline: none; border-color: var(--ink); }
-    .auth-note { font-size: 0.8rem; color: var(--muted); margin-top: 0.75rem; min-height: 1em; }
+    .auth-note { font-size: 0.85rem; color: var(--muted); margin-top: 0.75rem; min-height: 1em; }
+    ::selection { background: #57523f; color: #fffdf4; }
+    :focus-visible { outline: 2px solid #d8c98a; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      .view { animation: none; }
+      * { transition: none !important; }
+    }
+    @media (max-width: 480px) {
+      .reader-container { font-size: 1.05rem; line-height: 1.9; padding: 1.5rem 1.1rem; }
+      h1 { font-size: 1.6rem; }
+    }
   </style>
 </head>
 <body>
