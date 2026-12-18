@@ -18,6 +18,23 @@ CREATE TABLE IF NOT EXISTS extractions (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Migration for tables created before accounts existed (pre-user_id).
+-- Idempotent; the app also runs this automatically on first library use.
+ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint
+             WHERE conname = 'extractions_filename_key'
+               AND conrelid = 'extractions'::regclass) THEN
+    ALTER TABLE extractions DROP CONSTRAINT extractions_filename_key;
+  END IF;
+END $$;
+
+-- One row per (account, filename): re-extracting overwrites your copy only.
+-- (Pre-account rows keep user_id NULL: invisible in the DB view, but their
+--  on-device copies remain and sync up once re-saved while signed in.)
+
 -- One row per (account, filename): re-extracting overwrites your copy only.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_extractions_user_filename
   ON extractions (user_id, filename);
@@ -25,18 +42,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_extractions_user_filename
 -- Keep newest first: newest extraction on top in the Library view.
 CREATE INDEX IF NOT EXISTS idx_extractions_updated_at
   ON extractions (updated_at DESC);
-
--- Migration for tables created before accounts existed (pre-user_id):
--- ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID;
--- DO $$ BEGIN
---   IF EXISTS (SELECT 1 FROM pg_constraint
---              WHERE conname = 'extractions_filename_key'
---                AND conrelid = 'extractions'::regclass) THEN
---     ALTER TABLE extractions DROP CONSTRAINT extractions_filename_key;
---   END IF;
--- END $$;
--- (the app runs this automatically; pre-account rows keep user_id NULL
---  and stay visible only as on-device copies until re-saved signed-in)
 
 -- ---------------------------------------------------------------------------
 -- Queries the app runs (parameterized $1, $2, ... via node-postgres —
