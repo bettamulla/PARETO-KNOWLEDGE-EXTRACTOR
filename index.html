@@ -955,14 +955,31 @@
           progressBar.style.width = p + '%';
           statusText.textContent = `Extracting section ${idx + 1} of ${total}...`;
 
-          try {
-            const data = await postJson({ ...base, chunkIndex: idx });
-            parts.push(data.text || '');
+          // One automatic retry for truncated/failed sections: a fresh
+          // invocation gets a full new budget, and the longest result
+          // wins — slow sections finish instead of staying partial.
+          let bestText = '';
+          let lastErr = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const data = await postJson({ ...base, chunkIndex: idx });
+              const text = data.text || '';
+              if (text.length > bestText.length) bestText = text;
+              if (!text.includes('_(truncated:')) break;
+              statusText.textContent = `Retrying section ${idx + 1} of ${total} (previous attempt timed out)…`;
+            } catch (e) {
+              lastErr = e;
+              console.error('Section ' + (idx + 1) + ' attempt ' + (attempt + 1) + ' failed:', e);
+              if (e.status === 401 || e.status === 404) { fatal = e; break; }
+              if (attempt === 0) statusText.textContent = `Retrying section ${idx + 1} of ${total}…`;
+            }
+          }
+          if (bestText) {
+            parts.push(bestText);
             doneCount++;
-          } catch (e) {
-            console.error('Section ' + (idx + 1) + ' failed:', e);
-            parts.push(`### Section ${idx + 1}\n\n_(skipped: ${e.message})_`);
-            if (e.status === 401 || e.status === 404) { fatal = e; break; }
+          } else {
+            parts.push(`### Section ${idx + 1}\n\n_(skipped: ${lastErr ? lastErr.message : 'no output'})_`);
+            if (fatal) break;
           }
 
           // Incremental update

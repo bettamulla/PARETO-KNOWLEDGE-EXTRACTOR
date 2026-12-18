@@ -198,7 +198,7 @@ function extractEpubText(epubBuffer) {
   });
 }
 
-function chunkText(text, size = 2500, overlap = 200) {
+function chunkText(text, size = 1500, overlap = 150) {
   const words = text.split(/\s+/);
   const chunks = [];
   for (let i = 0; i < words.length; i += size - overlap) {
@@ -278,10 +278,10 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
   // 26-40s (slow queue on the free endpoint) — hence the user-visible
   // "timed out after 25000ms". Now the caller's remaining budget rules.
   const budget = Math.max(3000, timeoutMs || PER_CALL_TIMEOUT_MS);
-  // 2000 default (was 700): reasoning tokens share this budget, so a
+  // 1200 default: reasoning tokens share this budget, so a reasoning
   // reasoning model needs headroom to think AND still answer. callWithRetry
   // doubles it (up to 4096) if a call comes back with empty content.
-  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "2000", 10) || 2000);
+  const tokens = Math.max(250, maxTokens || parseInt(process.env.NVIDIA_MAX_TOKENS || "1200", 10) || 1200);
   const extra = useExtras ? modelExtras(model) : {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budget);
@@ -545,9 +545,10 @@ async function extractEpubBook(epubBuffer) {
     const book = await parseEpub(epubBuffer);
     return {
       text: book.sections.map((s) => s.text).join("\n\n"),
-      // Larger chunks than the 2500-word default: fewer LLM calls, so a
-      // full book can finish inside the 60s serverless limit.
-      chunks: chunkBook(book, { targetWords: 4000, maxWords: 5000 }),
+      // 1500-word target chunks: large enough to keep section count sane,
+      // small enough that one call finishes inside the per-request budget
+      // (2500-4000-word chunks kept timing out -> "partial section" notes).
+      chunks: chunkBook(book, { targetWords: 1500, maxWords: 2000 }),
       book: { ...book.metadata, sections: book.sections.length, words: book.wordCount, warnings: book.warnings },
     };
   } catch (e) {
@@ -842,7 +843,7 @@ module.exports = async function handler(req, res) {
       workingModel,
       concurrency: CONCURRENCY,
       budgetMs: REQUEST_BUDGET_MS,
-      maxTokensDefault: 2000,
+      maxTokensDefault: 1200,
       hasNvidiaApiKey: !!process.env.NVIDIA_API_KEY,
       hasDatabaseUrl: !!databaseUrl(),
       authConfigured: supabaseAuthConfigured(),
@@ -874,13 +875,14 @@ module.exports = async function handler(req, res) {
       book = r.book;
       chunks = r.chunks
         ? r.chunks.map((c) => ({ label: c.label, text: c.text }))
-        : chunkText(text).map((t, i) => ({ label: "Words " + (i * 2500 + 1) + "-" + Math.min((i + 1) * 2500, text.split(/\s+/).length), text: t }));
+        : chunkText(text, 1500, 150).map((t, i) => ({ label: "Words " + (i * 1500 + 1) + "-" + Math.min((i + 1) * 1500, text.split(/\s+/).length), text: t }));
     } else if (extension === "txt" || extension === "md") {
       text = file.data.toString("utf-8");
       const totalWords = text.split(/\s+/).length;
-      // Same larger chunks as EPUB: fewer LLM calls, fits the time budget.
-      chunks = chunkText(text, 4000, 200).map((t, i) => ({
-        label: "Words " + (i * 4000 + 1) + "-" + Math.min((i + 1) * 4000, totalWords),
+      // Same 1500-word chunks as EPUB: sized to finish inside one
+      // request's budget instead of salvaging truncated output.
+      chunks = chunkText(text, 1500, 150).map((t, i) => ({
+        label: "Words " + (i * 1500 + 1) + "-" + Math.min((i + 1) * 1500, totalWords),
         text: t,
       }));
     } else {
@@ -894,7 +896,8 @@ module.exports = async function handler(req, res) {
     // 4. Build system prompt (+ language rule: prevents stray-script
     //    fragments leaking into otherwise monolingual output)
     const systemPrompt = buildSystemPrompt(gi) +
-      "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts.";
+      "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
+      "\n\nBREVITY: Be concise — a tight extraction of roughly 400-600 words for this chunk. Prefer the vital points over completeness; finish cleanly rather than trailing off.";
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 
@@ -938,7 +941,7 @@ module.exports = async function handler(req, res) {
     async function callWithRetry(chunk) {
       const MAX_ATTEMPTS = 4;
       let lastErr = null;
-      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "2000", 10) || 2000);
+      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "1200", 10) || 1200);
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const wait = cooldownUntil - Date.now();
         if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
@@ -1078,7 +1081,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "accounts-1";
+const BUILD_TAG = "partial-fix-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);
