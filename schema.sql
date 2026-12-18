@@ -1,4 +1,4 @@
--- Pareto Knowledge Extractor — library schema (PostgreSQL / Supabase)
+-- Pareto Book Extractor — library schema (PostgreSQL / Supabase)
 -- The app creates this table automatically on first /api/library use
 -- (ensureLibraryTable in api/extract.js). This file mirrors that DDL so
 -- you can create/inspect it manually in the Supabase SQL Editor. Idempotent.

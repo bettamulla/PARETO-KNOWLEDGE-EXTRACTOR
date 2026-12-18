@@ -1,4 +1,4 @@
-// Node.js HTTP server for Pareto Knowledge Extractor
+// Node.js HTTP server for Pareto Book Extractor
 // Genre-aware extraction with adaptive frameworks for manga, fiction, non-fiction
 
 const http = require("http");
@@ -651,7 +651,7 @@ function serveHome(res, resultText = "", libraryItemsHTML = "") {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pareto Knowledge Extractor</title>
+  <title>Pareto Book Extractor</title>
   <style>
     /* Cull-inspired minimal design */
     :root {
@@ -879,7 +879,7 @@ function serveHome(res, resultText = "", libraryItemsHTML = "") {
 <body>
   <div class="container">
     <header>
-      <h1>Pareto Knowledge Extractor</h1>
+      <h1>Pareto Book Extractor</h1>
       <p>Upload an ebook (EPUB, TXT or MD) and extract the most valuable 20% of knowledge that provides ~80% of its intellectual value.</p>
     </header>
 
@@ -1109,7 +1109,7 @@ async function handleExtract(req, res) {
 if (require.main === module) {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3002;
   server.listen(PORT, async () => {
-    console.log(`Pareto Knowledge Extractor running at http://localhost:${PORT}`);
+    console.log(`Pareto Book Extractor running at http://localhost:${PORT}`);
     console.log(`NVIDIA_API_KEY: ${process.env.NVIDIA_API_KEY ? 'Configured' : 'Not set'}`);
     console.log(`Genre detection active — auto-adapts to: manga, fiction, non-fiction (history/memoir, business/self-help)`);
   });

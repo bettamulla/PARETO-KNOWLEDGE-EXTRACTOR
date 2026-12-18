@@ -68,7 +68,21 @@ async function readJsonUpload(req) {
     obj = JSON.parse(raw || "{}");
   }
   const b64 = String(obj.contentBase64 || obj.fileBase64 || "").replace(/\s+/g, "");
-  if (!b64) throw httpError(400, "JSON upload missing contentBase64 field");
+  if (!b64) {
+    // Second-pass cull requests carry candidate notes directly (no file).
+    if (typeof obj.cullText === "string" && obj.cullText.trim()) {
+      if (obj.cullText.length > 200000) throw httpError(413, "cullText too large");
+      return {
+        name: obj.filename || obj.name || "candidate notes",
+        data: Buffer.alloc(0),
+        probe: false,
+        chunkIndex: undefined,
+        cullText: obj.cullText,
+        priorThemes: String(obj.priorThemes || "").slice(0, 4000),
+      };
+    }
+    throw httpError(400, "JSON upload missing contentBase64 field");
+  }
   const data = Buffer.from(b64, "base64");
   if (data.length > 10 * 1024 * 1024) throw httpError(413, "File too large (max 10MB)");
   return {
@@ -80,6 +94,8 @@ async function readJsonUpload(req) {
     // it gets its own full 60s instead of racing one clock for the book.
     probe: obj.probe === true,
     chunkIndex: Number.isInteger(obj.chunkIndex) ? obj.chunkIndex : undefined,
+    cullText: undefined,
+    priorThemes: "",
   };
 }
 
@@ -874,7 +890,11 @@ module.exports = async function handler(req, res) {
     let text;
     let chunks;
     let book = null;
-    if (extension === "epub") {
+    if (typeof file.cullText === "string") {
+      // Second pass: candidate notes from pass 1, culled globally below.
+      text = file.cullText;
+      chunks = [{ label: "Candidate notes", text: file.cullText }];
+    } else if (extension === "epub") {
       const r = await extractEpubBook(file.data);
       text = r.text;
       book = r.book;
@@ -900,9 +920,14 @@ module.exports = async function handler(req, res) {
 
     // 4. Build system prompt (+ language rule: prevents stray-script
     //    fragments leaking into otherwise monolingual output)
-    const systemPrompt = buildSystemPrompt(gi) +
+    const extractionPrompt = buildSystemPrompt(gi) +
       "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
       "\n\nDENSITY: The final extraction must total only about 15-20% of the book. For this chunk, output ONLY the highest-value points as tight bullets, roughly 120-180 words total. Skip generic core-message summaries and repetition of the framework; prefer sharp, specific takeaways a reader cannot get elsewhere.";
+    const systemPrompt = typeof file.cullText === "string"
+      ? "ROLE: GLOBAL CULLER — second pass over candidate extraction notes from one part of a book.\n" +
+        "Keep ONLY the highest-value points (roughly the top 60%): drop anything already covered by the earlier kept themes below, merge overlapping points, and cut weak or repetitive material. Add NO new facts that are not in the candidate notes. Output tight bullets only, roughly 70-110 words, in the same language as the notes. Do not mix languages or scripts.\n\n" +
+        "Already-kept themes from earlier parts (do not repeat these):\n" + (file.priorThemes || "(none yet)")
+      : extractionPrompt;
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 
@@ -982,6 +1007,26 @@ module.exports = async function handler(req, res) {
         }
       }
       throw lastErr || new Error("NVIDIA call failed");
+    }
+
+    // Second-pass cull mode: candidate notes in, globally-culled keepers out.
+    if (typeof file.cullText === "string") {
+      const result = await callWithRetry(chunks[0]);
+      send(res, 200, {
+        text: result,
+        cull: true,
+        filename: file.name,
+        genre: gi.genre,
+        subtype: gi.subtype,
+        wordCount,
+        chunks: 1,
+        chunksProcessed: 1,
+        partial: result.includes("_(truncated:"),
+        build: BUILD_TAG,
+        elapsedMs: Date.now() - startedAt,
+        book: null,
+      });
+      return;
     }
 
     // Single-section mode: process exactly one chunk in this invocation.
@@ -1086,7 +1131,7 @@ module.exports = async function handler(req, res) {
 
 // VERSION marker: bump when deploying fixes so /api/extract GET can prove
 // the new code is live (not a stale cached deployment).
-const BUILD_TAG = "density-1";
+const BUILD_TAG = "secondpass-1";
 // 6-wide parallelism tripped NVIDIA's per-minute rate limit (429) with
 // ~5k-token chunks. 3-wide + shared-cooldown retry (below) paces us.
 const CONCURRENCY = Math.max(1, parseInt(process.env.NVIDIA_CONCURRENCY || "3", 10) || 3);

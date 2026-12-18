@@ -1,7 +1,7 @@
 {
-  "name": "pareto-knowledge-extractor",
+  "name": "pareto-book-extractor",
   "version": "0.1.0",
-  "description": "Pareto Knowledge Extractor - extracts the most valuable 20% of knowledge from any ebook",
+  "description": "Pareto Book Extractor - extracts the most valuable 20% of knowledge from any ebook",
   "main": "index.js",
   "scripts": {
     "start": "node dev/server.js",

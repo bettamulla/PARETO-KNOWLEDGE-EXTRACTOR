@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pareto Knowledge Extractor</title>
+  <title>Pareto Book Extractor</title>
   <style>
     :root {
       --bg: #0a0a0f;
@@ -447,7 +447,7 @@
   <div class="container">
     <header>
       <p class="eyebrow">Pareto Extraction</p>
-      <h1>Pareto Extractor</h1>
+      <h1>Pareto Book Extractor</h1>
       <p class="subtitle">Get the 20% that gives you 80% of the value.</p>
     </header>
 
@@ -1000,6 +1000,52 @@
           saveToLibrary({ filename: file.name, text: currentText, genre, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
         }
         if (fatal && doneCount === 0) throw fatal;
+
+        // 3) Second pass — global cull. Candidate notes (pass 1) are
+        //    grouped (~900 words) and re-ranked group by group; each
+        //    group sees the themes already kept, so duplicates across
+        //    the book are dropped. Final text replaces the candidates.
+        const candidateParts = parts.filter(p => !p.includes('_(skipped:'));
+        const cullGroups = [];
+        let curGroup = '';
+        for (const p of candidateParts) {
+          if (curGroup && countWords(curGroup) + countWords(p) > 900) { cullGroups.push(curGroup); curGroup = p; }
+          else curGroup = curGroup ? curGroup + '\n\n' + p : p;
+        }
+        if (curGroup) cullGroups.push(curGroup);
+
+        if (cullGroups.length) {
+          const culledParts = [];
+          let priorThemes = '';
+          for (let g = 0; g < cullGroups.length; g++) {
+            progressBar.style.width = Math.round(85 + (g / cullGroups.length) * 15) + '%';
+            statusText.textContent = `Culling pass ${g + 1} of ${cullGroups.length}…`;
+            let best = '';
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const d = await postJson({ cullText: cullGroups[g], priorThemes });
+                const t = d.text || '';
+                if (t.length > best.length) best = t;
+                if (!t.includes('_(truncated:')) break;
+              } catch (e) {
+                console.error('Cull group ' + (g + 1) + ' attempt ' + (attempt + 1) + ' failed:', e);
+                if (attempt === 1) break;
+              }
+            }
+            if (best) {
+              culledParts.push(best);
+              priorThemes = (priorThemes + '\n' + best).slice(-3000);
+            }
+            const culledText = culledParts.join('\n\n');
+            resultContent.innerHTML = formatContent(culledText);
+            resultView.classList.add('visible');
+            const cw2 = countWords(culledText);
+            resultMeta.textContent = bookWords
+              ? `${cw2.toLocaleString()} words · ~${Math.round((cw2 / bookWords) * 1000) / 10}% of book (final cull)`
+              : `${cw2.toLocaleString()} words (final cull)`;
+          }
+          if (culledParts.length) { parts.length = 0; parts.push(...culledParts); }
+        }
 
         // Sync the finished extraction to the database library (non-fatal:
         // localStorage already holds it; 503 simply means DB not set up yet).
