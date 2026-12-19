@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS extractions (
   subtype    TEXT,
   word_count INTEGER,
   chunks     INTEGER,
+  read_position INTEGER DEFAULT 0,
   text       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS extractions (
 -- Migration for tables created before accounts existed (pre-user_id).
 -- Idempotent; the app also runs this automatically on first library use.
 ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID;
+ALTER TABLE extractions ADD COLUMN IF NOT EXISTS read_position INTEGER DEFAULT 0;
 
 DO $$
 BEGIN
@@ -48,28 +50,29 @@ CREATE INDEX IF NOT EXISTS idx_extractions_updated_at
 -- values are bound as $1, $2, ... never string-interpolated):
 --
 -- List library (metadata only, signed-in account):
---   SELECT filename, genre, subtype, word_count, chunks, created_at, updated_at
+--   SELECT filename, genre, subtype, word_count, chunks, read_position, created_at, updated_at
 --   FROM extractions
 --   WHERE user_id = $1
 --   ORDER BY updated_at DESC
 --   LIMIT 50;
 --
 -- Read one extraction:
---   SELECT filename, genre, subtype, word_count, chunks, text, created_at, updated_at
+--   SELECT filename, genre, subtype, word_count, chunks, read_position, text, created_at, updated_at
 --   FROM extractions
 --   WHERE user_id = $1 AND filename = $2;
 --
 -- Save / overwrite (upsert per account + filename):
---   INSERT INTO extractions (user_id, filename, genre, subtype, word_count, chunks, text)
---   VALUES ($1, $2, $3, $4, $5, $6, $7)
+--   INSERT INTO extractions (user_id, filename, genre, subtype, word_count, chunks, read_position, text)
+--   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 --   ON CONFLICT (user_id, filename) DO UPDATE SET
 --     genre      = EXCLUDED.genre,
 --     subtype    = EXCLUDED.subtype,
 --     word_count = EXCLUDED.word_count,
 --     chunks     = EXCLUDED.chunks,
+--     read_position = EXCLUDED.read_position,
 --     text       = EXCLUDED.text,
 --     updated_at = now()
---   RETURNING filename, genre, subtype, word_count, chunks, created_at, updated_at;
+--   RETURNING filename, genre, subtype, word_count, chunks, read_position, created_at, updated_at;
 --
 -- Delete:
 --   DELETE FROM extractions WHERE user_id = $1 AND filename = $2 RETURNING filename;

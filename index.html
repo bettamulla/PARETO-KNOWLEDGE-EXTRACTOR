@@ -238,6 +238,11 @@
       border: 0;
       border-radius: 22px;
     }
+    .item-progress {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 0.25rem;
+    }
     .upload-card { padding: 20px; margin-bottom: 1.75rem; }
     .account-box { padding: 20px; margin-bottom: 2rem; }
     .library-item {
@@ -976,8 +981,8 @@
       }
       const serverFiles = new Set((server || []).map(i => i.filename));
       libraryView = [
-        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server' })),
-        ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device' }))
+        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
+        ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }))
       ];
 
       if (!libraryView.length) {
@@ -999,6 +1004,7 @@
             <h4>${escapeHtml(item.filename)}</h4>
             ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
             <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
+            ${item.chunks ? `<div class="item-progress">Reading: ${item.readPosition || 0} / ${item.chunks} sections · ${Math.round(((item.readPosition || 0) / item.chunks) * 100)}%</div>` : ''}
           </div>
           <div class="item-actions">
             <button class="btn-outline btn-accent" onclick="openReader(${idx})">Read</button>
@@ -1025,7 +1031,12 @@
     const modal = document.getElementById('reader-modal');
     const modalTitle = document.getElementById('modal-title');
     const modalContent = document.getElementById('modal-content');
-    
+
+    // Current reader text/filename so a section-nav click can persist
+    // readPosition to the server without re-fetching the full extraction.
+    let currentReaderText = '';
+    let currentReaderFilename = '';
+
     window.openReader = async function(idx) {
       const item = libraryView[idx] || loadLibrary()[idx];
       if (!item) return;
@@ -1034,6 +1045,9 @@
       modalContent.innerHTML = '<p>Loading…</p>';
       modal.classList.add('active');
       document.body.style.overflow = 'hidden';
+      modalContent.dataset.libraryIdx = String(idx);
+      modalContent.dataset.librarySource = item.source || 'device';
+      currentReaderFilename = item.filename;
       try {
         let text = item.text;
         let displayGenre = item.genre;
@@ -1046,7 +1060,10 @@
           displayGenre = data.item.genre || displayGenre;
           displaySubtype = data.item.subtype || displaySubtype;
         }
-        modalContent.dataset.section = '0';
+        currentReaderText = text;
+        // Resume where the reader left off (tracked by section index).
+        const savedPos = Number(item.readPosition) || 0;
+        modalContent.dataset.section = String(savedPos);
         modalContent.dataset.follow = '0';
         renderReader(modalContent, text);
         if (displayGenre) {
@@ -1174,7 +1191,7 @@
       el.innerHTML = nav + `<h3>${escapeHtml(s.title)}</h3>` + formatContent(s.body);
     }
 
-    if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+    if (typeof document !== 'undefined') document.addEventListener('click', async (e) => {
       const btn = e.target.closest ? e.target.closest('[data-nav]') : null;
       if (!btn || btn.disabled) return;
       const el = btn.closest('.reader-container');
@@ -1184,6 +1201,21 @@
       idx = Math.max(0, Math.min(sections.length - 1, idx));
       el.dataset.section = idx;
       el.dataset.follow = '0';
+      // Persist reading position (by section) to on-device + server library.
+      const libIdx = el.dataset.libraryIdx;
+      if (libIdx != null) {
+        const item = libraryView[Number(libIdx)];
+        if (item) {
+          item.readPosition = idx;
+          const items = loadLibrary().map(i =>
+            i.filename === item.filename ? { ...i, readPosition: idx, chunks: sections.length } : i
+          );
+          try { localStorage.setItem(LIB_KEY, JSON.stringify(items)); } catch (e) {}
+          if (currentUser && currentReaderText) {
+            try { await saveToServerLibrary({ filename: item.filename, text: currentReaderText, genre: item.genre, subtype: item.subtype, chunks: sections.length, readPosition: idx }); } catch (e) {}
+          }
+        }
+      }
       renderReader(el, el._rawText);
     });
 
@@ -1443,7 +1475,7 @@
             : `${cw.toLocaleString()} words`;
 
           // Save progress so far
-          saveToLibrary({ filename: file.name, text: currentText, genre, subtype, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+          saveToLibrary({ filename: file.name, text: currentText, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
         }
         if (fatal && doneCount === 0) throw fatal;
 
@@ -1511,7 +1543,7 @@
         // Sync the finished extraction to the database library (non-fatal:
         // localStorage already holds it; 503 simply means DB not set up yet).
         try {
-          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), genre, subtype, chunks: total, doneCount });
+          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), genre, subtype, chunks: total, doneCount, readPosition: 0 });
           statusText.textContent = 'Extraction complete — saved to library.';
         } catch (e) {
           console.warn('Server library save skipped:', e.message);
