@@ -988,6 +988,10 @@
       }
     }
 
+    // Last /api/library error text, surfaced in the Library view when the
+    // server copy can't be loaded (otherwise failures were console-only).
+    let lastLibraryError = '';
+
     async function fetchServerLibrary() {
       try {
         let resp = await fetch('/api/library', { headers: authHeaders() });
@@ -1001,10 +1005,15 @@
             }
           } catch (e) { /* fall through */ }
         }
-        if (!resp.ok) return null; // 401 signed out / 503 db not configured -> device-only view
+        if (!resp.ok) {
+          const t = await resp.text().catch(() => '');
+          lastLibraryError = 'Library server HTTP ' + resp.status + ': ' + t.slice(0, 300);
+          return null; // 401 signed out / 503 db not configured -> device-only view
+        }
+        lastLibraryError = '';
         const data = await resp.json();
         return Array.isArray(data.items) ? data.items : null;
-      } catch (e) { return null; }
+      } catch (e) { lastLibraryError = 'Library fetch failed: ' + e.message; return null; }
     }
 
     async function saveToServerLibrary(entry) {
@@ -1059,11 +1068,14 @@
       ];
 
       if (!libraryView.length) {
-        list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>';
+        list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>'
+          + (lastLibraryError ? `<div style="text-align:center; padding: 0 1rem 2rem; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>` : '');
         return;
       }
-
-      list.innerHTML = libraryView.map((item, idx) => {
+      const errorBanner = lastLibraryError
+        ? `<div style="grid-column: 1 / -1; padding: 0.75rem 1rem; margin-bottom: 1rem; border: 1px solid var(--danger); border-radius: 14px; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>`
+        : '';
+      list.innerHTML = errorBanner + libraryView.map((item, idx) => {
         const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
         const sub = lines[0] ? lines[0].slice(0, 120) : '';
         const coverTitle = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
