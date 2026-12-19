@@ -808,7 +808,17 @@
 
     async function fetchServerLibrary() {
       try {
-        const resp = await fetch('/api/library', { headers: authHeaders() });
+        let resp = await fetch('/api/library', { headers: authHeaders() });
+        if (resp.status === 401 && supabaseClient && currentSession) {
+          // Access token may have expired; refresh once and retry.
+          try {
+            const { data } = await supabaseClient.auth.refreshSession();
+            if (data.session) {
+              currentSession = data.session;
+              resp = await fetch('/api/library', { headers: authHeaders() });
+            }
+          } catch (e) { /* fall through */ }
+        }
         if (!resp.ok) return null; // 401 signed out / 503 db not configured -> device-only view
         const data = await resp.json();
         return Array.isArray(data.items) ? data.items : null;
