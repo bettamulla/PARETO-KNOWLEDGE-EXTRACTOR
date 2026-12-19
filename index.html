@@ -112,6 +112,29 @@
       padding: 0;
       border: 0;
     }
+    .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+    .topbar-brand { min-width: 0; }
+    .topbar h1 { margin: 0 0 0.35rem; font-size: 1.75rem; }
+    .topbar .subtitle { margin: 0; }
+    .account-btn {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 50%;
+      background: var(--glass);
+      color: var(--fg);
+      box-shadow: var(--glass-edge);
+      cursor: pointer;
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+    }
+    .account-btn svg { width: 22px; height: 22px; }
+    .account-btn:active { transform: scale(0.94); background: var(--glass-hover); }
+    .account-btn.signed-in { color: var(--tint-text); }
 
     .eyebrow {
       margin: 0 0 0.35rem 0;
@@ -342,6 +365,39 @@
     }
     .continue-info .item-meta { margin-top: 4px; }
     .continue-card .btn-outline { flex: none; width: auto; }
+    /* Home: recent list */
+    .recent-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 1.75rem; }
+    .recent-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      width: 100%;
+      padding: 14px 16px;
+      border: 0;
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--fg);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .recent-item:active { background: var(--surface-2); }
+    .recent-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
+    .recent-meta { flex: none; font-size: 0.75rem; color: var(--muted); }
+    /* Account bottom sheet */
+    .account-modal { background: rgba(0, 0, 0, 0.55); justify-content: flex-end; }
+    .account-sheet {
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: var(--bg);
+      border-radius: 22px 22px 0 0;
+      padding: 20px 20px calc(20px + var(--safe-area-bottom));
+      animation: sheetIn 0.32s var(--ease);
+    }
+    .account-sheet .account-status { margin-top: 0; }
     /* Reader: font size controls */
     .reader-tools { display: flex; align-items: center; gap: 8px; }
     .font-btn {
@@ -824,22 +880,18 @@
 <body>
 
   <div class="container">
-    <header>
-      <p class="eyebrow">Pareto Extraction</p>
-      <h1>Pareto Book Extractor</h1>
-      <p class="subtitle">Get the 20% that gives you 80% of the value.</p>
+    <header class="topbar">
+      <div class="topbar-brand">
+        <h1>Pareto</h1>
+        <p class="subtitle">The 20% that gives you 80% of the value.</p>
+      </div>
+      <button type="button" class="account-btn" id="account-btn" aria-label="Account">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg>
+      </button>
     </header>
 
     <!-- Extract View -->
-    <main id="view-extract" class="view active">
-      <section id="continue-card" class="continue-card" style="display:none">
-        <div class="continue-info">
-          <p class="continue-eyebrow">Continue reading</p>
-          <h3 id="continue-title"></h3>
-          <p class="item-meta" id="continue-meta"></p>
-        </div>
-        <button type="button" class="btn-outline btn-accent" id="continue-btn">Resume</button>
-      </section>
+    <main id="view-extract" class="view">
       <div class="upload-card">
         <form id="upload-form">
           <div class="file-input-wrapper">
@@ -874,24 +926,25 @@
       </section>
     </main>
 
-    <!-- Library View -->
-    <section id="view-library" class="view">
-      <div class="account-box">
-        <h3>Account</h3>
-        <p class="account-status" id="account-status">Checking…</p>
-        <div id="auth-form">
-          <input class="auth-input" id="auth-email" type="email" autocomplete="email" placeholder="Email">
-          <input class="auth-input" id="auth-password" type="password" autocomplete="current-password" placeholder="Password">
-          <div class="item-actions">
-            <button type="button" class="btn-outline btn-accent" id="signin-btn">Sign in</button>
-            <button type="button" class="btn-outline" id="signup-btn">Create account</button>
-          </div>
+    <!-- Home View (dashboard) -->
+    <section id="view-home" class="view">
+      <section id="continue-card" class="continue-card" style="display:none">
+        <div class="continue-info">
+          <p class="continue-eyebrow">Continue reading</p>
+          <h3 id="continue-title"></h3>
+          <p class="item-meta" id="continue-meta"></p>
         </div>
-        <button type="button" class="btn-outline" id="signout-btn" style="display:none; width:100%;">Sign out</button>
-        <button type="button" class="btn-outline" id="sync-btn" style="display:none; width:100%; margin-top:8px;">Sync now</button>
-        <p class="auth-note" id="auth-note"></p>
-      </div>
-      <h3 style="margin-top:0">Saved Extractions</h3>
+        <button type="button" class="btn-outline btn-accent" id="continue-btn">Resume</button>
+      </section>
+      <h3>Recent</h3>
+      <div id="recent-list" class="recent-list"></div>
+      <h3>On this device</h3>
+      <p class="item-meta" id="home-storage"></p>
+    </section>
+
+    <!-- Library View -->
+    <section id="view-library" class="view active">
+      <h3 style="margin-top:0">Library</h3>
       <p class="item-meta" id="storage-usage"></p>
       <div id="pull-indicator" aria-hidden="true" style="height:0"></div>
       <input class="auth-input" id="library-search" type="search" placeholder="Search library" autocomplete="off" style="margin-bottom:1rem">
@@ -924,14 +977,40 @@
     </div>
   </div>
 
+  <!-- Account sheet (opened from the top-right icon) -->
+  <div class="modal account-modal" id="account-modal">
+    <div class="account-sheet">
+      <div class="modal-header" style="padding:0 0 10px">
+        <h3 style="margin:0">Account</h3>
+        <button class="close-modal" id="close-account" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+      </div>
+      <p class="account-status" id="account-status">Checking…</p>
+      <div id="auth-form">
+        <input class="auth-input" id="auth-email" type="email" autocomplete="email" placeholder="Email">
+        <input class="auth-input" id="auth-password" type="password" autocomplete="current-password" placeholder="Password">
+        <div class="item-actions">
+          <button type="button" class="btn-outline btn-accent" id="signin-btn">Sign in</button>
+          <button type="button" class="btn-outline" id="signup-btn">Create account</button>
+        </div>
+      </div>
+      <button type="button" class="btn-outline" id="signout-btn" style="display:none; width:100%;">Sign out</button>
+      <button type="button" class="btn-outline" id="sync-btn" style="display:none; width:100%; margin-top:8px;">Sync now</button>
+      <p class="auth-note" id="auth-note"></p>
+    </div>
+  </div>
+
   <nav>
-    <button class="nav-item active" data-target="view-extract">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.9a1.4 1.4 0 0 1 1.8 0l8 6.6c.3.3.5.7.5 1.1V19a2.2 2.2 0 0 1-2.2 2.2h-3.6a1 1 0 0 1-1-1v-4.4a.8.8 0 0 0-.8-.8h-3.6a.8.8 0 0 0-.8.8v4.4a1 1 0 0 1-1 1H4.8A2.2 2.2 0 0 1 2.6 19v-8.4c0-.4.2-.8.5-1.1l8-6.6z"/></svg>
-      <span>Home</span>
-    </button>
-    <button class="nav-item" data-target="view-library">
+    <button class="nav-item active" data-target="view-library">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2.5" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="8.9" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="15.4" y="4.6" width="4.6" height="16.4" rx="1.1" transform="rotate(-12 17.7 12.8)"/></svg>
       <span>Library</span>
+    </button>
+    <button class="nav-item" data-target="view-extract">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.1 5.1 1.9-5.1 1.9L12 16.5l-1.9-5.1L5 9.5l5.1-1.9L12 2.5z"/><path d="M18.5 14.5l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.7z"/></svg>
+      <span>Extract</span>
+    </button>
+    <button class="nav-item" data-target="view-home">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.9a1.4 1.4 0 0 1 1.8 0l8 6.6c.3.3.5.7.5 1.1V19a2.2 2.2 0 0 1-2.2 2.2h-3.6a1 1 0 0 1-1-1v-4.4a.8.8 0 0 0-.8-.8h-3.6a.8.8 0 0 0-.8.8v4.4a1 1 0 0 1-1 1H4.8A2.2 2.2 0 0 1 2.6 19v-8.4c0-.4.2-.8.5-1.1l8-6.6z"/></svg>
+      <span>Home</span>
     </button>
   </nav>
 
@@ -953,6 +1032,7 @@
         });
         
         if (target === 'view-library') renderLibrary();
+        if (target === 'view-home') renderHome();
         if (target === 'view-extract') updateContinueCard();
       });
     });
@@ -1075,10 +1155,12 @@
 
     // How much the on-device library occupies (2 bytes per text char).
     function updateStorageUsage() {
-      const el = document.getElementById('storage-usage');
-      if (!el) return;
       const bytes = libraryCache.reduce((n, i) => n + (i.text ? i.text.length * 2 : 0), 0);
-      el.textContent = libraryCache.length + ' saved · ~' + (bytes / (1024 * 1024)).toFixed(1) + ' MB on this device';
+      const text = libraryCache.length + ' saved · ~' + (bytes / (1024 * 1024)).toFixed(1) + ' MB on this device';
+      for (const id of ['storage-usage', 'home-storage']) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      }
     }
 
     // Library: database (Supabase Postgres via /api/library) when configured, with the
@@ -1108,6 +1190,8 @@
     }
 
     function updateAuthUi() {
+      const accountBtn = document.getElementById('account-btn');
+      if (accountBtn) accountBtn.classList.toggle('signed-in', !!currentUser);
       const status = document.getElementById('account-status');
       const form = document.getElementById('auth-form');
       const signout = document.getElementById('signout-btn');
@@ -1150,6 +1234,7 @@
             currentUser = session ? session.user : null;
             updateAuthUi();
             if (document.getElementById('view-library').classList.contains('active')) renderLibrary();
+            renderHome();
           });
         }
       } catch (e) {
@@ -1875,9 +1960,8 @@
       card.style.display = '';
     }
 
-    document.getElementById('continue-btn').addEventListener('click', () => {
-      const filename = document.getElementById('continue-card').dataset.filename;
-      if (!filename) return;
+    // Open a saved book by filename (used by Continue and Recent).
+    function openByFilename(filename) {
       let idx = libraryView.findIndex(i => i.filename === filename);
       if (idx < 0) {
         const local = loadLibrary().find(i => i.filename === filename);
@@ -1886,7 +1970,54 @@
         idx = 0;
       }
       openReader(idx);
+    }
+
+    document.getElementById('continue-btn').addEventListener('click', () => {
+      openByFilename(document.getElementById('continue-card').dataset.filename);
     });
+
+    // Home dashboard: continue card + recent extractions + storage.
+    function renderHome() {
+      updateContinueCard();
+      updateStorageUsage();
+      const list = document.getElementById('recent-list');
+      if (!list) return;
+      const recent = libraryCache
+        .slice()
+        .sort((a, b) => (b.lastReadAt || b.createdAt || 0) - (a.lastReadAt || a.createdAt || 0))
+        .slice(0, 5);
+      if (!recent.length) {
+        list.innerHTML = '<p class="item-meta">Nothing saved yet — extract your first book.</p>';
+        return;
+      }
+      list.innerHTML = recent.map(i => {
+        const total = Number(i.chunks) || 0;
+        const pos = Number(i.readPosition) || 0;
+        const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
+        return `<button type="button" class="recent-item" data-filename="${escapeHtml(i.filename)}">
+          <span class="recent-title">${escapeHtml(String(i.filename).replace(/\.[a-z0-9]{2,5}$/i, ''))}</span>
+          <span class="recent-meta">${total ? pct + '% · ' + pos + '/' + total : 'Not started'}</span>
+        </button>`;
+      }).join('');
+    }
+
+    document.getElementById('recent-list').addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('[data-filename]') : null;
+      if (btn) openByFilename(btn.dataset.filename);
+    });
+
+    // Account sheet (top-right icon).
+    const accountModal = document.getElementById('account-modal');
+    document.getElementById('account-btn').addEventListener('click', () => {
+      accountModal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+    });
+    function closeAccountSheet() {
+      accountModal.classList.remove('active');
+      document.body.style.overflow = '';
+    }
+    document.getElementById('close-account').addEventListener('click', closeAccountSheet);
+    accountModal.addEventListener('click', (e) => { if (e.target === accountModal) closeAccountSheet(); });
 
     // One JSON POST with text-first parsing: platform error pages (HTML)
     // become a readable Error with .status instead of a JSON parse crash.
@@ -2325,7 +2456,10 @@
       });
     });
 
-    initLibrary();
+    initLibrary().then(() => {
+      if (document.getElementById('view-library').classList.contains('active')) renderLibrary();
+      renderHome();
+    });
     initAuth();
     // PWA: cache the app shell for instant launches and offline use.
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
