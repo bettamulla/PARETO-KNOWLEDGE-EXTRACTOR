@@ -723,6 +723,7 @@
           </div>
         </div>
         <button type="button" class="btn-outline" id="signout-btn" style="display:none; width:100%;">Sign out</button>
+        <button type="button" class="btn-outline" id="sync-btn" style="display:none; width:100%; margin-top:8px;">Sync now</button>
         <p class="auth-note" id="auth-note"></p>
       </div>
       <h3 style="margin-top:0">Saved Extractions</h3>
@@ -863,10 +864,14 @@
         status.textContent = 'Signed in as ' + currentUser.email;
         form.style.display = 'none';
         signout.style.display = '';
+        const syncBtn = document.getElementById('sync-btn');
+        if (syncBtn) syncBtn.style.display = '';
       } else {
         status.textContent = 'Sign in to sync your library across devices.';
         form.style.display = '';
         signout.style.display = 'none';
+        const syncBtn = document.getElementById('sync-btn');
+        if (syncBtn) syncBtn.style.display = 'none';
       }
     }
 
@@ -937,6 +942,18 @@
       updateAuthUi();
       renderLibrary();
     });
+    document.getElementById('sync-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('sync-btn');
+      btn.disabled = true;
+      btn.textContent = 'Syncing…';
+      try {
+        await syncLocalLibraryToServer();
+        await renderLibrary();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sync now';
+      }
+    });
 
     // Push this device's local extractions up to the signed-in account
     // (once per item; server upserts by filename). Items tagged with a
@@ -944,15 +961,27 @@
     async function syncLocalLibraryToServer() {
       if (!currentUser || syncingLibrary) return;
       syncingLibrary = true;
+      const note = document.getElementById('auth-note');
+      let pushed = 0;
+      let failed = 0;
+      let lastError = '';
       try {
         const server = await fetchServerLibrary();
-        if (!server) return;
+        if (!server) {
+          if (note) note.textContent = 'Sync unavailable: the library server did not respond. Your extractions stay on this device.';
+          return;
+        }
         const serverFiles = new Set(server.map(i => i.filename));
         for (const item of loadLibrary()) {
           if (serverFiles.has(item.filename)) continue;
           if (item.userId && item.userId !== currentUser.id) continue;
-          try { await saveToServerLibrary({ filename: item.filename, text: item.text, genre: item.genre, subtype: item.subtype }); }
-          catch (e) { console.warn('Library sync skipped for', item.filename, e.message); }
+          try { await saveToServerLibrary({ filename: item.filename, text: item.text, genre: item.genre, subtype: item.subtype, chunks: item.chunks, readPosition: item.readPosition || 0 }); pushed++; }
+          catch (e) { failed++; lastError = e.message; console.warn('Library sync skipped for', item.filename, e.message); }
+        }
+        if (note) {
+          if (pushed) note.textContent = 'Synced ' + pushed + ' extraction(s) to your account.';
+          else if (failed) note.textContent = 'Sync failed: ' + lastError;
+          else note.textContent = 'Everything on this device is already synced.';
         }
       } finally {
         syncingLibrary = false;
@@ -979,11 +1008,25 @@
     }
 
     async function saveToServerLibrary(entry) {
-      const resp = await fetch('/api/library', {
+      let resp = await fetch('/api/library', {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(entry)
       });
+      if (resp.status === 401 && supabaseClient && currentSession) {
+        // Access token may have expired; refresh once and retry.
+        try {
+          const { data } = await supabaseClient.auth.refreshSession();
+          if (data.session) {
+            currentSession = data.session;
+            resp = await fetch('/api/library', {
+              method: 'POST',
+              headers: authHeaders({ 'Content-Type': 'application/json' }),
+              body: JSON.stringify(entry)
+            });
+          }
+        } catch (e) { /* fall through */ }
+      }
       if (!resp.ok) {
         const t = await resp.text().catch(() => '');
         throw new Error('Library save failed (HTTP ' + resp.status + '): ' + t.slice(0, 200));
@@ -1577,6 +1620,7 @@
           statusText.textContent = 'Extraction complete — saved to library.';
         } catch (e) {
           console.warn('Server library save skipped:', e.message);
+          statusText.textContent = 'Extraction complete — saved on this device only (account sync failed: ' + e.message.slice(0, 120) + ')';
         }
 
         progressBar.style.width = '100%';
