@@ -738,6 +738,7 @@ function ensureLibraryTable() {
       // and scope uniqueness per account (same filename, different users).
       await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID`);
       await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS read_position INTEGER DEFAULT 0`);
+      await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS author TEXT`);
       await dbQuery(`
         DO $$
         BEGIN
@@ -794,12 +795,12 @@ async function handleLibrary(req, res, url) {
     if (req.method === "GET") {
       const filename = url.searchParams.get("filename") || url.searchParams.get("file");
       if (filename) {
-        const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, read_position, text, created_at, updated_at FROM extractions WHERE user_id = $1 AND filename = $2", [userId, filename]);
+        const rows = await dbQuery("SELECT filename, author, genre, subtype, word_count, chunks, read_position, text, created_at, updated_at FROM extractions WHERE user_id = $1 AND filename = $2", [userId, filename]);
         if (!rows.length) { send(res, 404, { error: "Not found in library: " + filename }); return; }
         send(res, 200, { item: rows[0] });
         return;
       }
-      const rows = await dbQuery("SELECT filename, genre, subtype, word_count, chunks, read_position, created_at, updated_at FROM extractions WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 50", [userId]);
+      const rows = await dbQuery("SELECT filename, author, genre, subtype, word_count, chunks, read_position, created_at, updated_at FROM extractions WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 50", [userId]);
       send(res, 200, { items: rows });
       return;
     }
@@ -813,19 +814,21 @@ async function handleLibrary(req, res, url) {
       if (text.length > 5000000) { send(res, 413, { error: "text too large (max ~5MB)" }); return; }
       const genre = body.genre ? String(body.genre).slice(0, 200) : null;
       const subtype = body.subtype ? String(body.subtype).slice(0, 200) : null;
+      const author = body.author ? String(body.author).slice(0, 300) : null;
       const wordCount = Number.isFinite(Number(body.wordCount)) && body.wordCount != null ? Math.trunc(Number(body.wordCount)) : null;
       const chunkCount = Number.isFinite(Number(body.chunks)) && body.chunks != null ? Math.trunc(Number(body.chunks)) : null;
       const readPosition = Number.isFinite(Number(body.readPosition)) && body.readPosition != null ? Math.trunc(Number(body.readPosition)) : 0;
       const rows = await dbQuery(
-        `INSERT INTO extractions (user_id, filename, genre, subtype, word_count, chunks, read_position, text)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO extractions (user_id, filename, author, genre, subtype, word_count, chunks, read_position, text)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (user_id, filename) DO UPDATE SET
+           author = COALESCE(EXCLUDED.author, extractions.author),
            genre = EXCLUDED.genre, subtype = EXCLUDED.subtype,
            word_count = EXCLUDED.word_count, chunks = EXCLUDED.chunks,
            read_position = EXCLUDED.read_position,
            text = EXCLUDED.text, updated_at = now()
-         RETURNING filename, genre, subtype, word_count, chunks, read_position, created_at, updated_at`,
-        [userId, filename, genre, subtype, wordCount, chunkCount, readPosition, text]
+         RETURNING filename, author, genre, subtype, word_count, chunks, read_position, created_at, updated_at`,
+        [userId, filename, author, genre, subtype, wordCount, chunkCount, readPosition, text]
       );
       send(res, 200, { ok: true, item: rows[0] });
       return;

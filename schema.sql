@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS extractions (
   id         BIGSERIAL PRIMARY KEY,
   user_id    UUID,              -- Supabase Auth user id; rows are account-scoped
   filename   TEXT NOT NULL,
+  author     TEXT,
   genre      TEXT,
   subtype    TEXT,
   word_count INTEGER,
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS extractions (
 -- Idempotent; the app also runs this automatically on first library use.
 ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID;
 ALTER TABLE extractions ADD COLUMN IF NOT EXISTS read_position INTEGER DEFAULT 0;
+ALTER TABLE extractions ADD COLUMN IF NOT EXISTS author TEXT;
 
 DO $$
 BEGIN

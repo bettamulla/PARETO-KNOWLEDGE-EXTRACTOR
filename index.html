@@ -276,6 +276,46 @@
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* In-progress extraction banner in the Library list. */
+    .lib-banner {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
+      background: var(--surface);
+      border-radius: 14px;
+      color: var(--fg);
+      font-size: 0.9rem;
+      overflow-wrap: anywhere;
+    }
+    .lib-banner .spinner { width: 14px; height: 14px; }
+    /* Details summary shown when a cover is tapped. */
+    .detail-card { display: flex; flex-direction: column; gap: 0.5rem; padding-bottom: 2rem; max-width: 560px; margin: 0 auto; }
+    .detail-cover {
+      width: 96px;
+      height: 144px;
+      display: flex;
+      align-items: flex-end;
+      padding: 10px;
+      border-radius: 4px 8px 8px 4px;
+      background:
+        linear-gradient(90deg, rgba(0,0,0,0.38) 0, rgba(255,255,255,0.14) 3%, rgba(0,0,0,0) 7%),
+        linear-gradient(155deg, hsl(var(--h) 52% 40%), hsl(calc(var(--h) + 32) 58% 16%));
+      box-shadow: 0 0 0 0.5px rgba(255,255,255,0.14), 0 10px 28px rgba(0,0,0,0.6);
+      color: #fff;
+      font-family: var(--font-serif);
+      font-weight: 700;
+      font-size: 0.8rem;
+      line-height: 1.15;
+      overflow: hidden;
+    }
+    .detail-card h3 { margin: 0.5rem 0 0; font-family: var(--font-serif); font-size: 1.4rem; line-height: 1.2; overflow-wrap: anywhere; }
+    .detail-rows { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin-top: 0.5rem; }
+    .detail-rows > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.65rem 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+    .detail-rows > div > span:first-child { color: var(--muted); }
+    .detail-excerpt { color: var(--muted); font-size: 0.9rem; line-height: 1.6; margin: 0.5rem 0 0.25rem; }
     .upload-card { padding: 20px; margin-bottom: 1.75rem; }
     .account-box { padding: 20px; margin-bottom: 2rem; }
     .library-item {
@@ -869,6 +909,8 @@
     // localStorage copy as the on-device fallback. Completed extractions
     // are saved to both; the Library view merges them (server first).
     let libraryView = [];
+    // Filename currently being extracted (shown as a live badge in the list).
+    let activeExtractionFilename = '';
 
     // ---- Supabase Auth (email/password) ----
     // Your library rows are scoped to this account server-side; signing
@@ -1015,7 +1057,7 @@
         for (const item of loadLibrary()) {
           if (serverFiles.has(item.filename)) continue;
           if (item.userId && item.userId !== currentUser.id) continue;
-          try { await saveToServerLibrary({ filename: item.filename, text: item.text, genre: item.genre, subtype: item.subtype, chunks: item.chunks, readPosition: item.readPosition || 0 }); pushed++; }
+          try { await saveToServerLibrary({ filename: item.filename, text: item.text, author: item.author, genre: item.genre, subtype: item.subtype, chunks: item.chunks, readPosition: item.readPosition || 0 }); pushed++; }
           catch (e) { failed++; lastError = e.message; console.warn('Library sync skipped for', item.filename, e.message); }
         }
         if (note) {
@@ -1100,10 +1142,13 @@
           + (lastLibraryError ? `<div style="text-align:center; padding: 0 1rem 2rem; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>` : '');
         return;
       }
+      const extractingBanner = activeExtractionFilename
+        ? `<div class="lib-banner"><span class="spinner"></span>Extracting ${escapeHtml(activeExtractionFilename)}…</div>`
+        : '';
       const errorBanner = lastLibraryError
         ? `<div style="grid-column: 1 / -1; padding: 0.75rem 1rem; margin-bottom: 1rem; border: 1px solid var(--danger); border-radius: 14px; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>`
         : '';
-      list.innerHTML = errorBanner + libraryView.map((item, idx) => {
+      list.innerHTML = extractingBanner + errorBanner + libraryView.map((item, idx) => {
         const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
         const sub = lines[0] ? lines[0].slice(0, 120) : '';
         const coverTitle = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
@@ -1112,14 +1157,14 @@
         const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
         return `
         <div class="library-item">
-          <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="openReader(${idx})" aria-label="Read ${escapeHtml(coverTitle)}">
+          <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="openDetails(${idx})" aria-label="Details for ${escapeHtml(coverTitle)}">
             <span class="cover-genre">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>
             <span class="cover-title">${escapeHtml(coverTitle)}</span>
           </button>
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
             ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
-            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
+            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${item.filename === activeExtractionFilename ? '<span class="genre-chip">Extracting…</span>' : ''}${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
             ${total ? `<div class="item-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Reading progress">
               <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
               <span>${pct}% · section ${pos} of ${total}</span>
@@ -1132,6 +1177,16 @@
         </div>
       `;
       }).join('');
+    }
+
+    // Merge an extraction entry into the in-memory list (so the library
+    // reflects progress instantly) and repaint if the Library tab is open.
+    function upsertLibraryView(entry) {
+      const view = { ...entry, source: 'device' };
+      const i = libraryView.findIndex(x => x.filename === entry.filename);
+      if (i >= 0) libraryView[i] = { ...libraryView[i], ...view };
+      else libraryView.unshift(view);
+      if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
     }
 
     // Incremented per render; a slow server response from an older render
@@ -1163,7 +1218,7 @@
       if (seq !== libraryRenderSeq) return; // superseded by a newer render
       const serverFiles = new Set((server || []).map(i => i.filename));
       libraryView = [
-        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
+        ...(server || []).map(i => ({ filename: i.filename, author: i.author, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
         ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }))
       ];
       list.dataset.painted = '1';
@@ -1233,10 +1288,68 @@
       }
     };
 
-    document.getElementById('close-modal').addEventListener('click', () => {
+    // Tap a cover: show a summary card (author, size, progress, excerpt)
+    // with Read / Delete actions instead of jumping straight into the text.
+    window.openDetails = async function(idx) {
+      const item = libraryView[idx];
+      if (!item) return;
+      const title = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+      modalTitle.textContent = item.filename;
+      modalContent.innerHTML = '<div class="loading"><span class="spinner"></span>Loading details…</div>';
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+      modalContent.dataset.libraryIdx = String(idx);
+      currentReaderFilename = item.filename;
+      try {
+        let text = item.text || '';
+        let author = item.author || '';
+        let genre = item.genre;
+        let subtype = item.subtype;
+        let chunks = Number(item.chunks) || 0;
+        let pos = Number(item.readPosition) || 0;
+        if (!text || item.source === 'server') {
+          const resp = await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { headers: authHeaders() });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.item) throw new Error(data.error || 'Not found in library');
+          text = data.item.text || text;
+          author = data.item.author || author;
+          genre = data.item.genre || genre;
+          subtype = data.item.subtype || subtype;
+          chunks = Number(data.item.chunks) || chunks;
+          pos = Number(data.item.read_position ?? pos) || 0;
+        }
+        currentReaderText = text;
+        const words = countWords(text);
+        const pct = chunks ? Math.min(100, Math.round((pos / chunks) * 100)) : 0;
+        const excerpt = String(text).replace(/^###.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        modalContent.innerHTML = `
+          <div class="detail-card">
+            <div class="detail-cover" style="--h:${coverHue(item.filename)}"><span>${escapeHtml(title)}</span></div>
+            <h3>${escapeHtml(title)}</h3>
+            <p class="item-meta">${escapeHtml(author || 'Unknown author')} · ${escapeHtml(genreLabel(genre, subtype))}</p>
+            <div class="detail-rows">
+              <div><span>Words</span><span>${words.toLocaleString()}</span></div>
+              ${chunks ? `<div><span>Sections</span><span>${chunks}</span></div>
+              <div><span>Progress</span><span>${pct}% · section ${pos} of ${chunks}</span></div>` : ''}
+              <div><span>Saved</span><span>${item.source === 'server' ? 'Synced to account' : 'On this device'}</span></div>
+              <div><span>Added</span><span>${new Date(item.createdAt).toLocaleDateString()}</span></div>
+            </div>
+            ${excerpt ? `<p class="detail-excerpt">“${escapeHtml(excerpt)}…”</p>` : ''}
+            <div class="item-actions">
+              <button type="button" class="btn-outline btn-accent" onclick="closeReaderModal(); openReader(${idx})">Read</button>
+              <button type="button" class="btn-outline" onclick="closeReaderModal(); deleteItem(${idx})">Delete</button>
+            </div>
+          </div>`;
+      } catch (e) {
+        modalContent.innerHTML = '<p>' + escapeHtml(e.message) + '</p>';
+      }
+    };
+
+    window.closeReaderModal = function() {
       modal.classList.remove('active');
       document.body.style.overflow = '';
-    });
+    };
+    document.getElementById('close-modal').addEventListener('click', closeReaderModal);
 
     // Formatting & Helpers
     function escapeHtml(s) {
@@ -1367,7 +1480,7 @@
           );
           try { localStorage.setItem(LIB_KEY, JSON.stringify(items)); } catch (e) {}
           if (currentUser && currentReaderText) {
-            try { await saveToServerLibrary({ filename: item.filename, text: currentReaderText, genre: item.genre, subtype: item.subtype, chunks: sections.length, readPosition: idx }); } catch (e) {}
+            try { await saveToServerLibrary({ filename: item.filename, text: currentReaderText, author: item.author, genre: item.genre, subtype: item.subtype, chunks: sections.length, readPosition: idx }); } catch (e) {}
           }
         }
       }
@@ -1431,6 +1544,7 @@
     // show "cancelled", and drop any queued files (cancel also clears
     // the queue).
     function finishCancelled() {
+      activeExtractionFilename = '';
       submitBtn.disabled = false;
       submitBtn.textContent = 'Extract Knowledge';
       statusText.textContent = 'Extraction cancelled';
@@ -1543,6 +1657,8 @@
 
     async function runExtraction(file) {
       extractionCancelled = false;
+      activeExtractionFilename = file.name;
+      if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
       const ac = new AbortController();
       extractionAbort = ac;
       cancelBtn.style.display = 'inline-block';
@@ -1569,6 +1685,9 @@
         const total = probe.chunks || 1;
         const genre = probe.genre || '';
         const subtype = probe.subtype || '';
+        // Author from parsed book metadata (EPUB/MOBI/PDF/DOCX…); TXT has none.
+        const bookMeta = probe.book || {};
+        const author = String(bookMeta.author || bookMeta.creator || bookMeta.writer || '').trim();
         if (genreLabelEl) {
           genreLabelEl.textContent = genreLabel(genre, subtype);
           genreLabelEl.style.display = genre ? 'inline-block' : 'none';
@@ -1630,7 +1749,9 @@
             : `${cw.toLocaleString()} words`;
 
           // Save progress so far
-          saveToLibrary({ filename: file.name, text: currentText, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+          const progressEntry = { filename: file.name, text: currentText, author, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null };
+          saveToLibrary(progressEntry);
+          upsertLibraryView(progressEntry);
         }
         if (fatal && doneCount === 0) throw fatal;
 
@@ -1698,7 +1819,7 @@
         // Sync the finished extraction to the database library (non-fatal:
         // localStorage already holds it; 503 simply means DB not set up yet).
         try {
-          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), genre, subtype, chunks: total, doneCount, readPosition: 0 });
+          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, doneCount, readPosition: 0 });
           statusText.textContent = 'Extraction complete — saved to library.';
         } catch (e) {
           console.warn('Server library save skipped:', e.message);
@@ -1710,6 +1831,8 @@
         statusText.textContent = bookWords
           ? `Extraction complete — ${finalWords.toLocaleString()} words (~${Math.round((finalWords / bookWords) * 1000) / 10}% of book).`
           : 'Extraction complete!';
+        activeExtractionFilename = '';
+        if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
         submitBtn.disabled = false;
         submitBtn.textContent = 'Extract Knowledge';
         
@@ -1718,6 +1841,7 @@
         }, 3000);
 
       } catch (err) {
+        activeExtractionFilename = '';
         if (isCancelled()) {
           finishCancelled();
           return;
