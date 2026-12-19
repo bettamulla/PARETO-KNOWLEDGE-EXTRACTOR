@@ -7,156 +7,268 @@
   <link rel="apple-touch-icon" href="data:image/png;base64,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">
   <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Pareto%20Book%20Extractor%22%2C%22short_name%22%3A%22Pareto%22%2C%22start_url%22%3A%22%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23000000%22%2C%22theme_color%22%3A%22%23000000%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAAJeklEQVR4AeydW2wUVRjHd6bbdnvZtttWsIhAjdYLKFrREK8YBS9IFKMRfTAaFCEmIhATEzEx8fLggwk%2B%2BIKEGPEaCAEMYGKsXETBgihBkFsTLi200GVpt93d7u542AFCyuz9zJxvzvlvPqazM%2Bd8l%2F%2F%2Fl2nTAtU9eEGBNAoAjjTC4LLHAzhAQVoFAEdaaXADcICBtAoAjrTS4AbgAANpFQAcaaVJf0OVO4BDFacLmBNwFCCaKlsAh6NOV1ZWPvnkjAULFs6aNWvkyKsdrZ1%2FMcCRv2aF7mhubj5w4ND33%2F%2Fw4YcfLVu2%2FMiRjieemF5oMif2AQ4nVDZrsAdGIBAwz83j4sWLzROaR8DhnC%2Btra3Dik2cePuwK6TeAg7n7Kiu9l9ZrKGh4cqLRK5whYPITGiDkwKAg5OQMqYBHDK6ymkmwMFJSBnTAA4ZXeU0E%2BDgJKSMaQCHjK5ymglwcBKy4DSENwIOwuaIbg1wiHaAcH3AQdgc0a0BDtEOEK4POAibI7o1wCHaAcL1AQdhc0S3RhcO0cqgPv4hNRhIrwCeHOm1Uf4O4FAegfQCkIOjuto%2FYsRIUVFXF6ipqbUpdN1CbTavWa683JfeJjF3LNoV08jFqkwsIWQ0Nl7l81Ww6qZVdhwt4fD7a2pSOPp8gOMiBKQ%2BJpPJ%2Fv5%2BdiTVlfBmyD05nFeEMSENGXzVUx0OkJGBJ6XhABkZyGC31IUDZDD7M4eicICMzFiYd1WEA2SY3mc9KgcHyMjKxKUFasHByAiHw%2Bx4aX6cZFBAETjOK8CYYGQkEonzb0T8MQzjyrLbt2%2F%2FL%2FXq7OwKhwcLjjNnglu2bH311deuLFHwFVXgEE4Gc0jTNHa0Kdh331tb71yy5LOpU6fxKqEEHBTI4GVY1jwzZ87MuibHBfLDQYeMoaF4jq4Us2z06NHFbL98r%2BRwsE%2FzYr%2FOuFzrkyc7L39r03lnJ7cqMsPByGA%2FURP4Fegw%2B1es%2BHrYFe5v2chLly7llVZaOJhMpMhghm3atGn%2B%2FPn79%2B9j59wjEom0t%2F85Y8b0nTvbeSWXEw6CZJiGbdy48amnnr7R6jVqVFNVVUXB0dAQePDBB9ra2sxCPI4y%2Fu1zsmRwMczJJLI9OUAGR3qowxHzj%2B0f82jvLXOCE%2BZljd7xc0%2B1zO6%2F483BSQsox0Drm9HrpsdrmzkaaUcqcnAYRtKcM1rXcvzRH45PX9t9zydnb3sjOGFu1jh767yBO%2BcPTnqLeETuXhSe9vm5F34NPbsh3nCzOa%2FV99bNO8KO5OBgShi6Nzhh3olp38YCN7K3Ekei8ZbQM%2BsY0GxkgmNShCMaGB8cP8ejewnqxb0lraQ0MumtROAG7pmLT0gODsNb0T35I49GrrHitU6bQdPDD31q6KVpFwi6Qc6D%2BKjJcf%2B1gtTIrawNq9jnF2PsAzYkLiolOTiSgeuLGsi1m436Fmq9k4PDqFHusXGBidoxF07IfCAHhycRIyOOs43EI87Wy16NHhzZe8YKhxQAHA4J7cYygMONrjnUM%2BBwSGg3luEJhxvnR88ZFAAcGcRR%2FRbgUJ2ADPMDjgziqH4LcKhOQIb5AUcGcVS%2FBThUJyDD%2FIAjgzhO3KJcQ0I44n99Gf3mmciyKY4FKxff%2FRVlmwvrTTY4hrYtia16OfHv6mTHJseClYutfImVLswDsrtkgyNxcIMorQWWtmlk2eDQvML%2BB3HNV2eTSaLSygaH9665oqT03vGyqNI21ZUNjpKWx3wLD5fPbnM4fIs6WGmbTBKVVjY4mI56%2FXUlzVMcDj0wjpWWLMjCIZnOrhwHcLjSNmeaBhzO6OzKKoDDlbY50zTgcEZnV1YBHK60zZmmAYczOruyimxwGEOD7KeysfULY2tepxg%2FvRPft8Y2Ujgnlg2OxP51yaPbPENhzjrxShcJJg%2BsTxz9nVc%2BW%2FPIBocRPGKrXlySu6JJNqlscGj%2BJjYV8dAqG4l3aLYnGxwlNzzuqRphzkbzqNVfr4%2B9j2Zvw7qSDQ6tekTZIx94p7znvXcRwSh9%2BIPS%2B9%2FWyqqG2UDzrWxwmCrrtaP1xhaCwdg1O3TFUU44XCE9%2FSbVgIO%2BDyQ7BBwkbaHRFOCg4QPJLgAHSVtoNAU4aPhAsgs54TAGeo2%2BLlti4AxJH21pSjY4jEgo%2Fs93ib0r2U%2FgbIm9q%2BJ%2Ff8Pgs8UNYkllgyPZtdsTPWevyLH%2B5Aluv4HR3laLye6R7hcAGoPB4gTJabcR68tpncsXyfbk0CoCDjiilfkdqCK8hGxw6E23e3y19spaVq1fM8neEjSyywaH5qv13vq89645NsbEF7XKehr22duFbHDYq5Zi2QGHYobnMy7gyEctxdYCjrwNV2cD4FDH67wnBRx5S6bOBsChjtd5Two48pZMnQ2AQx2v854UcOQtmTobAIc6Xuc9KUc48q6NDcQVABzEDRLZHuAQqT7x2oCDuEEi2wMcItUnXhtwEDdIZHuAQ6T6xGsDDrEGka4OOEjbI7Y5wCFWf9LVAQdpe8Q2BzjE6k%2B6OuAgbY%2FY5gCHWP1JVwccpO0R2xxVOMSqguopBQBHSgYcrBQAHFaq4FpKAcCRkgEHKwUAh5UquJZSAHCkZMDBSgHAYaUKrqUUABwpGeQ48J4CcPBWVKJ8gEMiM3mPQg6Okp49vGd0Rz6tm9zg5ODQT%2B91h5ncuwQcWSUtCR6q6NyadZlkC7zHNuu9B6kNRe7JwQS6asf7ejTEThQJLRqqbltIcFiKcHgjPQ3tHxMUy6aWKje%2Fqw%2F02JS8mLQU4WDz%2BI9tHLdycs2Br%2FWBbva2yCC6vf9U%2BZ7ldV%2FcVH54Hc0OicLBxNLjg427Phm3duqY1VOafn6l6ZfZuUTtjy%2F41z5PPdY8V7f8tvoVd1f99j4bkw1LM%2BjCcUkvbzRYcXpXRXd7LlHWtb208w%2Fq0bXDFV9UuQCOS5TgxGEFAIfDgrupHOBwk1sO9wo4HBbcTeUAh5vccrJXVgtwMBEQ1goADmtdcJUpADiYCAhrBQCHtS64yhQAHEwEhLUCgMNaF1xlCgAOJgLCWgFycASDvR0dhwuO3t7TfX0hOyNt8lAo2NNzquAIh%2FutLRJ3lRwcsVgsXMSrj3EREvNipaNFvBKJuDgMrCuTg8O6TVwVoQDgEKG6S2oCDpcYJaJNwCFCdZfUBBwuMUpEm4BDhOouqckPDpcMjDZzVwBw5K6VcisBh3KW5z4w4MhdK%2BVWAg7lLM99YMCRu1bKrfwfAAD%2F%2F5mslyQAAAAGSURBVAMAYmLS0rfNX80AAAAASUVORK5CYII%3D%22%2C%22sizes%22%3A%22180x180%22%2C%22type%22%3A%22image%2Fpng%22%7D%5D%7D">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pareto">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#000000">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
   <title>Pareto Book Extractor</title>
   <style>
+    /* =====================================================================
+       Pareto — Apple Books–inspired design system
+       One coherent layer: pitch-black ground, grouped dark surfaces,
+       translucent "glass" controls, New York serif titles, SF system UI,
+       floating capsule tab bar. Reading text keeps Atkinson Hyperlegible
+       with generous spacing (the dyslexia-friendly core of the product).
+       Change --tint to re-colour every action at once.
+       ===================================================================== */
     :root {
-      --bg: #0a0a0f;
-      --bg-subtle: #12121a;
-      --fg: #e8e8f0;
-      --muted: #aaa294;
-      --accent: #c048a4;
-      --accent-hover: #d058b4;
-      --card: #1a1a24;
-      --border: #2a2a3a;
-      --nav-height: 60px;
+      color-scheme: dark;
+
+      /* Surfaces */
+      --bg: #000000;
+      --surface: #1c1c1e;
+      --surface-2: #2c2c2e;
+
+      /* Text */
+      --fg: #f5f5f7;
+      --ink: #f5f5f7;
+      --muted: #98989f;
+      --faint: #636366;
+      --read: #e5e5ea;
+
+      /* Lines & materials */
+      --line: rgba(255, 255, 255, 0.10);
+      --glass: rgba(120, 120, 128, 0.24);
+      --glass-hover: rgba(120, 120, 128, 0.36);
+      --glass-edge: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+
+      /* Colour */
+      --tint: #0a84ff;
+      --tint-text: #4ea1ff;
+      --tint-soft: rgba(10, 132, 255, 0.20);
+      --danger: #ff453a;
+
+      /* Layout */
+      --nav-height: 64px;
       --safe-area-bottom: env(safe-area-inset-bottom, 0px);
-      /* Cull layer palette — dark, warm, low-glare (ink = text on dark) */
-      --paper: #161513;
-      --paper-reader: #1e1d1a;
-      --ink: #ece7da;
-      --line: #3b3830;
+      --safe-area-top: env(safe-area-inset-top, 0px);
+
+      /* Type */
+      --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-serif: ui-serif, "New York", "Source Serif 4", "Iowan Old Style", Georgia, serif;
+      --font-read: "Atkinson Hyperlegible", Verdana, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
+    html {
+      background: var(--bg);
+      -webkit-text-size-adjust: 100%;
+      scrollbar-width: none;
+      overscroll-behavior: none;
+    }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: var(--font-ui);
       background: var(--bg);
       color: var(--fg);
       margin: 0;
       padding: 0;
       min-height: 100vh;
-      line-height: 1.6;
+      min-height: 100dvh;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
       overflow-x: hidden;
+      overflow-x: clip;
+      overscroll-behavior-x: none;
+      touch-action: pan-y;
     }
 
+    * { scrollbar-width: none; }
+    *::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+    ::selection { background: rgba(10, 132, 255, 0.45); color: #fff; }
+    :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+
+    h1, h2, h3, h4, p, li, .reader-container, .reader-container * { overflow-wrap: break-word; }
+    button, .btn-outline, .nav-item, .auth-input { touch-action: manipulation; }
+
+    /* ---------- Page frame ---------- */
     .container {
-      max-width: 800px;
+      max-width: 720px;
       margin: 0 auto;
-      padding: 1.5rem 1rem calc(var(--nav-height) + 2rem + var(--safe-area-bottom));
+      padding: calc(2.25rem + var(--safe-area-top)) 20px calc(var(--nav-height) + 6.5rem + var(--safe-area-bottom));
     }
 
     header {
-      margin-bottom: 2rem;
-      padding-bottom: 1.5rem;
-      border-bottom: 1px solid var(--border);
+      margin-bottom: 1.75rem;
+      padding: 0;
+      border: 0;
+    }
+
+    .eyebrow {
+      margin: 0 0 0.35rem 0;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--muted);
     }
 
     h1 {
-      font-size: 1.75rem;
-      font-weight: 700;
       margin: 0 0 0.5rem 0;
-      letter-spacing: -0.02em;
+      font-family: var(--font-serif);
+      font-size: 2.125rem;
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.012em;
     }
 
     .subtitle {
-      color: var(--muted);
-      font-size: 0.95rem;
       margin: 0;
+      font-size: 1rem;
+      line-height: 1.4;
+      color: var(--muted);
     }
 
-    /* Tabs */
-    .view {
-      display: none;
-      animation: fadeIn 0.2s ease-out;
-    }
-    .view.active {
-      display: block;
-    }
+    /* ---------- Views ---------- */
+    .view { display: none; animation: fadeIn 0.28s var(--ease); }
+    .view.active { display: block; }
 
     @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
     }
 
-    /* Navigation */
+    /* Section titles — Apple Books shelf headings */
+    #view-library > h3,
+    .result-header h3,
+    .account-box h3 {
+      margin-top: 0;
+      font-family: var(--font-serif);
+      font-size: 1.375rem;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.005em;
+      color: var(--fg);
+    }
+    #view-library > h3 { margin-bottom: 0.875rem; }
+
+    /* ---------- Floating tab bar (glass capsule) ---------- */
     nav {
       position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      height: calc(var(--nav-height) + var(--safe-area-bottom));
-      background: var(--bg-subtle);
-      border-top: 1px solid var(--border);
+      left: 50%;
+      bottom: calc(12px + var(--safe-area-bottom));
+      transform: translateX(-50%);
       display: flex;
-      justify-content: space-around;
       align-items: center;
-      padding-bottom: var(--safe-area-bottom);
+      gap: 2px;
+      height: auto;
+      padding: 5px;
+      border: 0;
+      border-radius: 999px;
+      background: rgba(38, 38, 40, 0.55);
+      -webkit-backdrop-filter: blur(30px) saturate(190%);
+      backdrop-filter: blur(30px) saturate(190%);
+      box-shadow:
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
+        0 0 0 0.5px rgba(255, 255, 255, 0.12),
+        0 14px 36px rgba(0, 0, 0, 0.65);
       z-index: 100;
     }
 
+    /* Soft scroll edge behind the tab bar */
+    body::after {
+      content: "";
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      height: calc(120px + var(--safe-area-bottom));
+      background: linear-gradient(to top, #000 22%, rgba(0, 0, 0, 0));
+      pointer-events: none;
+      z-index: 90;
+    }
+
     .nav-item {
-      flex: 1;
-      height: 100%;
+      flex: none;
+      min-width: 104px;
+      height: 54px;
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 0.75rem;
-      font-weight: 500;
-      cursor: pointer;
-      border: none;
+      gap: 3px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
       background: transparent;
-      transition: color 0.2s;
+      color: #a1a1a6;
+      font-family: var(--font-ui);
+      font-size: 0.65625rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      text-decoration: none;
+      transition: color 0.2s, background 0.25s var(--ease), transform 0.15s;
     }
-
+    .nav-item:active { transform: scale(0.96); }
     .nav-item.active {
-      color: var(--accent);
+      color: var(--tint);
+      background: rgba(120, 120, 128, 0.32);
+      box-shadow: var(--glass-edge);
     }
 
     .nav-icon {
-      font-size: 1.25rem;
-      margin-bottom: 2px;
+      display: block;
+      width: 26px;
+      height: 26px;
+      margin: 0;
+      flex: none;
     }
 
-    /* Upload Area */
-    .upload-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      margin-bottom: 2rem;
+    /* ---------- Cards / grouped surfaces ---------- */
+    .upload-card,
+    .account-box,
+    .library-item {
+      background: var(--surface);
+      border: 0;
+      border-radius: 22px;
+    }
+    .upload-card { padding: 20px; margin-bottom: 1.75rem; }
+    .account-box { padding: 20px; margin-bottom: 2rem; }
+    .library-item {
+      display: flex;
+      flex-direction: column;
     }
 
-    .file-input-wrapper {
-      position: relative;
-      margin-bottom: 1.5rem;
-    }
+    /* ---------- Upload ---------- */
+    .file-input-wrapper { position: relative; margin-bottom: 16px; }
 
     .file-input {
       width: 100%;
-      padding: 1.5rem;
-      background: var(--bg);
-      border: 2px dashed var(--border);
-      border-radius: 8px;
-      color: var(--fg);
+      min-height: 140px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 24px 16px;
+      background: rgba(120, 120, 128, 0.16);
+      border: 1px solid transparent;
+      border-radius: 16px;
+      color: var(--muted);
+      font-size: 1rem;
+      line-height: 1.35;
       text-align: center;
       cursor: pointer;
-      transition: all 0.2s;
+      transition: background 0.2s, color 0.2s, border-color 0.2s;
     }
-
-    .file-input:hover, .file-input:focus {
-      border-color: var(--accent);
-      background: rgba(192, 72, 164, 0.05);
-    }
+    .file-input .drop-icon { width: 34px; height: 34px; color: var(--tint-text); }
+    .file-input:hover, .file-input:focus { background: rgba(120, 120, 128, 0.26); color: var(--fg); }
 
     input[type="file"] {
       position: absolute;
@@ -168,60 +280,134 @@
       cursor: pointer;
     }
 
+    /* ---------- Buttons ---------- */
     button.primary {
       width: 100%;
-      padding: 1.125rem;
-      background: var(--accent);
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-size: 1rem;
+      min-height: 52px;
+      padding: 0 1.25rem;
+      background: var(--tint);
+      color: #fff;
+      border: 0;
+      border-radius: 999px;
+      font-family: var(--font-ui);
+      font-size: 1.0625rem;
       font-weight: 600;
-      cursor: pointer;
-      transition: background 0.2s, transform 0.1s;
-      box-shadow: 0 4px 12px rgba(192, 72, 164, 0.2);
-    }
-
-    button.primary:hover { background: var(--accent-hover); }
-    button.primary:active { transform: scale(0.98); }
-    button.primary:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
+      letter-spacing: -0.005em;
       box-shadow: none;
+      cursor: pointer;
+      transition: filter 0.2s, transform 0.15s var(--ease), opacity 0.2s;
+    }
+    button.primary:active { transform: scale(0.98); filter: brightness(0.92); }
+    button.primary:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+    /* Translucent glass capsule — secondary buttons everywhere */
+    .btn-outline {
+      flex: 1;
+      min-height: 44px;
+      padding: 0 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      color: var(--fg);
+      border: 0;
+      border-radius: 999px;
+      box-shadow: var(--glass-edge);
+      font-family: var(--font-ui);
+      font-size: 0.9375rem;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.15s var(--ease), opacity 0.2s;
+    }
+    .btn-outline:active { transform: scale(0.97); background: var(--glass-hover); }
+    .btn-accent { background: var(--tint-soft); color: var(--tint-text); }
+    .btn-accent:active { background: rgba(10, 132, 255, 0.32); }
+    [onclick^="deleteItem"] { color: var(--danger); }
+
+    @media (hover: hover) {
+      button.primary:hover { filter: brightness(1.1); }
+      .btn-outline:hover { background: var(--glass-hover); }
+      .btn-accent:hover { background: rgba(10, 132, 255, 0.30); }
+      .nav-item:not(.active):hover { color: #d1d1d6; }
     }
 
-    /* Progress & Status */
-    .status-container {
-      margin-top: 1.5rem;
-      display: none;
-    }
+    #cancel-btn { width: 100%; margin-top: 10px; }
+    #clear-queue-btn { width: 100%; margin-top: 12px; }
+    #copy-btn { flex: none; min-height: 38px; padding: 0 16px; font-size: 0.875rem; }
+
+    /* ---------- Progress & status ---------- */
+    .status-container { display: none; margin-top: 20px; }
     .status-container.visible { display: block; }
 
     .progress-bar-bg {
-      height: 6px;
-      background: var(--border);
-      border-radius: 3px;
+      height: 4px;
+      margin-bottom: 12px;
+      background: rgba(120, 120, 128, 0.32);
+      border-radius: 999px;
       overflow: hidden;
-      margin-bottom: 0.75rem;
     }
     .progress-bar-fill {
       height: 100%;
-      background: var(--accent);
       width: 0%;
+      background: var(--tint);
+      border-radius: 999px;
       transition: width 0.3s ease;
     }
 
     .status-text {
-      font-size: 0.875rem;
+      font-size: 0.8125rem;
+      line-height: 1.4;
       color: var(--muted);
-      text-align: center;
+      text-align: left;
     }
 
-    /* Results */
-    .result-view {
-      display: none;
-      margin-top: 2rem;
+    /* Badge — same language as Books' "NEW" pill */
+    .genre-chip {
+      display: inline-block;
+      padding: 3px 10px;
+      margin-right: 8px;
+      background: rgba(10, 132, 255, 0.22);
+      color: #6bb3ff;
+      border: 0;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      line-height: 1.4;
     }
+    #genre-label { margin-top: 12px; }
+
+    /* ---------- Queue ---------- */
+    .queue-list { display: none; }
+    .queue-list:has(.queue-item) { display: block; margin: 14px 0 0; }
+    .queue-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 8px 8px 14px;
+      margin-bottom: 8px;
+      background: rgba(120, 120, 128, 0.16);
+      border: 0;
+      border-radius: 14px;
+      font-size: 0.9375rem;
+    }
+    .queue-item span { min-width: 0; overflow-wrap: anywhere; }
+    .queue-item .btn-outline {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      min-height: 32px;
+      padding: 0 !important;
+      font-size: 1.125rem;
+      line-height: 1;
+    }
+
+    /* ---------- Results & reader ---------- */
+    .result-view { display: none; margin-top: 2rem; }
     .result-view.visible { display: block; }
 
     .result-header {
@@ -230,314 +416,240 @@
       align-items: center;
       margin-bottom: 1rem;
     }
+    .result-header h3 { margin: 0; }
+
+    .item-meta { font-size: 0.8125rem; color: var(--muted); }
 
     .reader-container {
-      background: #fdfdfd; /* Paper color */
-      color: #1a1a1a;
-      border-radius: 8px;
-      padding: 2rem 1.5rem;
-      font-family: "Georgia", serif;
-      line-height: 1.8;
-      font-size: 1.1rem;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-      max-height: 70vh;
-      overflow-y: auto;
+      background: transparent;
+      color: var(--read);
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      padding: 0.5rem 0 1rem;
+      max-height: none;
+      overflow: visible;
+      font-family: var(--font-read);
+      font-size: 1.0625rem;
+      line-height: 1.85;
+      letter-spacing: 0.02em;
+      word-spacing: 0.04em;
       -webkit-overflow-scrolling: touch;
     }
 
-    .reader-container h2, .reader-container h3 {
-      font-family: system-ui, sans-serif;
-      margin-top: 1.5rem;
-      border-bottom: 1px solid #eee;
-      padding-bottom: 0.5rem;
+    .reader-container h1, .reader-container h2, .reader-container h3, .reader-container h4 {
+      margin: 1.7em 0 0.55em;
+      padding: 0;
+      border: 0;
+      font-family: var(--font-serif);
+      font-weight: 700;
+      line-height: 1.22;
+      letter-spacing: -0.005em;
+      color: var(--fg);
+    }
+    .reader-container h1 { font-size: 1.85rem; }
+    .reader-container h2 { font-size: 1.55rem; }
+    .reader-container h3 { font-size: 1.4rem; }
+    .reader-container h4 { font-size: 1.15rem; }
+    .reader-nav + h3, .reader-container > h3:first-child { margin-top: 0.4rem; }
+
+    .reader-container p { margin: 0 0 1.35rem; }
+    .reader-container strong { color: var(--fg); font-weight: 700; }
+    .reader-container ul, .reader-container ol { margin: 0 0 1.5rem; padding-left: 1.35rem; }
+    .reader-container li { margin-bottom: 0.65rem; }
+    .reader-container li::marker { color: var(--muted); }
+    .reader-container pre { white-space: pre-wrap; word-wrap: break-word; font-family: inherit; }
+    .reader-container blockquote {
+      margin: 1.5rem 0;
+      padding-left: 1rem;
+      border-left: 3px solid rgba(255, 255, 255, 0.28);
+      color: #c7c7cc;
+    }
+    .reader-container hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }
+
+    .note-line {
+      margin: 1rem 0;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 0;
+      border-radius: 14px;
+      font-family: var(--font-ui);
+      font-size: 0.875rem;
+      line-height: 1.5;
+      letter-spacing: 0;
+      color: var(--muted);
     }
 
-    .reader-container p { margin-bottom: 1.25rem; }
-
-    .reader-container pre {
-      white-space: pre-wrap;
-      word-wrap: break-word;
-      font-family: inherit;
+    .reader-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 1.25rem;
+      font-family: var(--font-ui);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      letter-spacing: 0;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
+    .reader-nav button { flex: none; min-height: 40px; padding: 0 16px; font-size: 0.875rem; }
+    .reader-nav button:disabled { opacity: 0.3; cursor: default; }
 
-    /* Library */
-    .library-list {
-      display: grid;
-      gap: 1rem;
-    }
+    /* ---------- Library (shelf of generated covers) ---------- */
+    .library-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
+    .library-list > div:not(.library-item) { grid-column: 1 / -1; }
+    .library-item { background: transparent; border-radius: 0; padding: 0; gap: 12px; }
+    .library-item .genre-chip, .library-item .item-sub { display: none; }
 
-    .library-item {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.25rem;
+    .cover {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 2 / 3;
       display: flex;
       flex-direction: column;
-      gap: 1rem;
+      justify-content: space-between;
+      padding: 16px 14px 14px 18px;
+      border: 0;
+      border-radius: 4px 8px 8px 4px;
+      background:
+        linear-gradient(90deg, rgba(0,0,0,0.38) 0, rgba(255,255,255,0.14) 3%, rgba(0,0,0,0) 7%),
+        linear-gradient(155deg, hsl(var(--h) 52% 40%), hsl(calc(var(--h) + 32) 58% 16%));
+      box-shadow: 0 0 0 0.5px rgba(255,255,255,0.14), 0 10px 28px rgba(0,0,0,0.6);
+      color: #fff;
+      text-align: left;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.2s var(--ease);
     }
+    .cover:active { transform: scale(0.97); }
+    .cover-genre {
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: rgba(255,255,255,0.72);
+    }
+    .cover-title {
+      font-family: var(--font-serif);
+      font-size: 1.1875rem;
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.005em;
+      display: -webkit-box;
+      -webkit-line-clamp: 5;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      text-shadow: 0 1px 8px rgba(0,0,0,0.35);
+    }
+    .library-item .item-info h4 { font-size: 0.875rem; font-weight: 600; margin: 0 0 2px; }
+    .library-item .item-meta { font-size: 0.75rem; }
+    .library-item .item-actions { gap: 8px; }
+    .library-item .btn-outline { min-height: 36px; padding: 0 10px; font-size: 0.8125rem; }
 
     .item-info h4 {
-      margin: 0 0 0.25rem 0;
-      font-size: 1.05rem;
+      margin: 0 0 4px 0;
+      font-size: 1.0625rem;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.005em;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-
-    .item-meta {
-      font-size: 0.8rem;
-      color: var(--muted);
-    }
-
     .item-sub {
-      font-size: 0.85rem;
+      margin: 0 0 10px 0;
+      font-size: 0.9375rem;
       color: var(--muted);
-      margin: 0.25rem 0 0.5rem 0;
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
     }
+    .item-actions { display: flex; gap: 10px; }
 
-    .item-actions {
-      display: flex;
-      gap: 0.75rem;
-    }
-
-    .btn-outline {
-      flex: 1;
-      padding: 0.6rem;
-      background: transparent;
+    /* ---------- Account ---------- */
+    .account-box h3 { margin-bottom: 4px; }
+    .account-status { margin: 0 0 16px 0; font-size: 0.9375rem; color: var(--muted); }
+    .auth-input {
+      width: 100%;
+      margin-bottom: 10px;
+      padding: 14px 16px;
+      background: var(--surface-2);
       color: var(--fg);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 0.85rem;
-      font-weight: 500;
-      cursor: pointer;
-      text-align: center;
+      border: 1px solid transparent;
+      border-radius: 14px;
+      font: inherit;
+      font-size: 1rem;
+      transition: border-color 0.2s, background 0.2s;
     }
+    .auth-input::placeholder { color: var(--faint); }
+    .auth-input:focus { outline: none; border-color: var(--tint); background: #333336; }
+    .auth-note { min-height: 1em; margin-top: 12px; font-size: 0.8125rem; color: var(--muted); }
 
-    .btn-outline:hover { background: var(--bg-subtle); border-color: var(--muted); }
-    .btn-accent { border-color: var(--accent); color: var(--accent); }
-    .btn-accent:hover { background: var(--accent); color: white; }
-
-    /* Reader Modal (for viewing saved extractions) */
+    /* ---------- Reader modal (full-screen sheet) ---------- */
     .modal {
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      top: 0; left: 0; right: 0; bottom: 0;
+      height: 100dvh;
       background: var(--bg);
       z-index: 200;
       display: none;
       flex-direction: column;
     }
-
-    .modal.active { display: flex; }
+    .modal.active { display: flex; animation: sheetIn 0.32s var(--ease); }
+    @keyframes sheetIn {
+      from { opacity: 0; transform: translateY(28px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
 
     .modal-header {
-      padding: 1rem;
-      border-bottom: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 16px;
+      padding: calc(14px + var(--safe-area-top)) 20px 10px;
+      border: 0;
     }
+    #modal-title { font-family: var(--font-serif); font-weight: 700; letter-spacing: -0.005em; }
 
     .modal-body {
       flex: 1;
       overflow-y: auto;
-      padding: 1rem;
+      padding: 8px 20px calc(3rem + var(--safe-area-bottom));
     }
+    .modal-body .reader-container { max-width: 680px; margin: 0 auto; }
 
     .close-modal {
-      background: transparent;
-      border: none;
+      flex: none;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
       color: var(--fg);
-      font-size: 1.5rem;
-      padding: 0.5rem;
+      border: 0;
+      border-radius: 50%;
+      box-shadow: var(--glass-edge);
       cursor: pointer;
+      transition: background 0.2s, transform 0.15s var(--ease);
     }
+    .close-modal svg { width: 16px; height: 16px; }
+    .close-modal:active { transform: scale(0.93); background: var(--glass-hover); }
 
+    /* ---------- Small screens ---------- */
     @media (max-width: 480px) {
-      .container { padding-top: 1rem; }
-      h1 { font-size: 1.5rem; }
-      .reader-container { padding: 1.5rem 1rem; font-size: 1rem; }
-      .item-actions { flex-direction: row; }
+      h1 { font-size: 1.95rem; }
+      .reader-container { font-size: 1.0625rem; line-height: 1.85; }
     }
 
-    /* ================= Cull layer — dark, dyslexia-friendly =================
-       Warm near-black ground (never pure black/white glare), Atkinson
-       Hyperlegible type, generous letter/word/line spacing, ragged-left
-       alignment, no italics or all-caps for reading text, short line
-       length. Same layout/logic/thesis — the UI culled to essentials. */
-    body {
-      background: var(--paper); color: var(--ink);
-      font-family: "Atkinson Hyperlegible", Verdana, system-ui, -apple-system, "Segoe UI", sans-serif;
-      letter-spacing: 0.02em; word-spacing: 0.04em; line-height: 1.7;
-    }
-    .container { max-width: 720px; padding-top: 2.75rem; }
-    header { border-bottom: 1px solid var(--line); margin-bottom: 2.5rem; }
-    .eyebrow {
-      font-size: 0.82rem; letter-spacing: 0.08em;
-      color: var(--muted); margin: 0 0 0.75rem 0;
-    }
-    h1 {
-      font-size: 2rem; font-weight: 700; letter-spacing: 0.01em; line-height: 1.25;
-    }
-    .subtitle {
-      color: #b8b1a0; font-size: 1.05rem; line-height: 1.7; margin-bottom: 1.5rem;
-    }
-    .nav-icon { display: none; }
-    .upload-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      margin-bottom: 2rem;
-    }
-    .file-input {
-      background: transparent; border: 1px dashed #6b6656; border-radius: 8px;
-      color: var(--ink); font-size: 1.05rem;
-      padding: 2.25rem 1rem;
-    }
-    .file-input:hover, .file-input:focus { border-color: var(--ink); background: rgba(236,231,218,0.05); }
-    button.primary {
-      background: var(--ink); color: var(--paper); border-radius: 8px; box-shadow: none;
-      letter-spacing: 0.03em; font-size: 1rem; font-weight: 700;
-      padding: 1.05rem;
-    }
-    button.primary:hover { background: #cfc8b4; }
-    .progress-bar-bg { height: 3px; background: var(--line); border-radius: 0; }
-    .progress-bar-fill { background: var(--ink); transition: width 0.3s ease; }
-    .status-text {
-      text-align: left; font-size: 0.88rem; letter-spacing: 0.02em;
-      color: var(--muted);
-    }
-    .result-header h3 {
-      font-weight: 700; font-size: 1.3rem;
-    }
-    .reader-container {
-      background: var(--paper-reader); color: var(--ink);
-      font-family: "Atkinson Hyperlegible", Verdana, system-ui, -apple-system, "Segoe UI", sans-serif;
-      border: 1px solid var(--line); border-radius: 2px; box-shadow: none;
-      max-height: none; overflow: visible; padding: 2rem 1.5rem;
-      font-size: 1.12rem; line-height: 1.95; letter-spacing: 0.02em; word-spacing: 0.04em;
-    }
-    .reader-container h1, .reader-container h2, .reader-container h3, .reader-container h4 {
-      font-weight: 700; line-height: 1.4; letter-spacing: 0.02em;
-      border-bottom: 1px solid var(--line);
-    }
-    .reader-container p { margin-bottom: 1.5rem; }
-    .reader-container ul { margin: 0 0 1.5rem; padding-left: 1.4rem; }
-    .reader-container ol { margin: 0 0 1.5rem; padding-left: 1.4rem; }
-    .reader-container li { margin-bottom: 0.65rem; }
-    .reader-container blockquote {
-      border-left: 3px solid var(--ink); margin: 1.5rem 0; padding-left: 1rem;
-      color: #d5cfbe;
-    }
-    .reader-container hr { border: none; border-top: 1px solid var(--line); margin: 2rem 0; }
-    .note-line {
-      font-size: 0.88rem;
-      color: #a79f8d; border-left: 3px solid var(--line);
-      padding: 0.4rem 0.8rem; margin: 1rem 0; background: rgba(236,231,218,0.05);
-    }
-    .reader-nav {
-      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-      margin-bottom: 1rem; font-size: 0.85rem;
-      letter-spacing: 0.03em; color: var(--muted);
-    }
-    .reader-nav button { flex: none; padding: 0.4rem 0.8rem; }
-    .reader-nav button:disabled { opacity: 0.35; }
-    .library-item {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 10px; padding: 1.25rem;
-    }
-    .item-info h4 { font-weight: 700; font-size: 1.15rem; }
-    .btn-outline { border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: transparent; }
-    .btn-outline:hover { background: rgba(236,231,218,0.06); border-color: var(--ink); }
-    .btn-accent { border-color: var(--ink); color: var(--ink); }
-    .btn-accent:hover { background: var(--ink); color: var(--paper); }
-    nav { background: var(--paper); border-top: 1px solid var(--line); }
-    .nav-item {
-      letter-spacing: 0.06em; font-size: 0.82rem;
-      color: var(--muted); font-weight: 600;
-    }
-    .nav-item.active { color: var(--ink); }
-    .modal { background: var(--paper); }
-    .modal-header { border-bottom: 1px solid var(--line); }
-    .modal-body { padding: 1rem 1rem 3rem 1rem; }
-    /* Account (Cull-flat) */
-    .account-box {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      margin-bottom: 1.5rem;
-    }
-    .account-box h3 { font-weight: 700; margin-top: 0; }
-    .account-status { font-size: 0.85rem; color: var(--muted); margin: 0 0 1rem 0; }
-    .auth-input {
-      width: 100%; box-sizing: border-box; padding: 0.7rem 0.75rem; margin-bottom: 0.75rem;
-      border: 1px solid var(--line); border-radius: 8px; background: var(--paper-reader);
-      color: var(--ink); font: inherit; font-size: 0.95rem;
-    }
-    .auth-input:focus { outline: none; border-color: var(--ink); }
-    .auth-note { font-size: 0.85rem; color: var(--muted); margin-top: 0.75rem; min-height: 1em; }
-    ::selection { background: #57523f; color: #fffdf4; }
-    :focus-visible { outline: 2px solid #d8c98a; outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) {
-      .view { animation: none; }
+      .view, .modal.active { animation: none; }
       * { transition: none !important; }
-    }
-    @media (max-width: 480px) {
-      .reader-container { font-size: 1.05rem; line-height: 1.9; padding: 1.5rem 1.1rem; }
-      h1 { font-size: 1.6rem; }
-    }
-
-    /* ============ Mobile hardening ============
-       Locked horizontally (no left/right pan or overflow), invisible
-       scrollbars, safe-area aware, generous tap targets. */
-    html {
-      -webkit-text-size-adjust: 100%;
-      scrollbar-width: none;
-      overscroll-behavior: none;
-    }
-    body {
-      overflow-x: hidden;
-      overflow-x: clip;
-      overscroll-behavior-x: none;
-      touch-action: pan-y;
-    }
-    * { scrollbar-width: none; }
-    *::-webkit-scrollbar { width: 0; height: 0; display: none; }
-    .container { padding-top: calc(2.75rem + env(safe-area-inset-top, 0px)); }
-    h1, h2, h3, h4, p, li, .reader-container, .reader-container * { overflow-wrap: break-word; }
-    #file-label { overflow-wrap: anywhere; }
-    button, .btn-outline, .nav-item, .auth-input { touch-action: manipulation; }
-    .btn-outline, .reader-nav button, #copy-btn, .close-modal { min-height: 44px; }
-    .reader-nav button { padding: 0.6rem 1rem; }
-    .auth-input { font-size: 1rem; }
-    .modal { height: 100dvh; }
-    .genre-chip {
-      display: inline-block; border: 1px solid var(--line); border-radius: 999px;
-      padding: 0.15rem 0.6rem; margin-right: 0.5rem;
-      color: var(--muted); font-size: 0.75rem; letter-spacing: 0.02em; line-height: 1.4;
-    }
-    #genre-label { margin-top: 0.6rem; }
-
-    /* ============ Queue list (Distil-inspired) ============ */
-    .queue-list { display: none; }
-    .queue-list:has(.queue-item) { display: block; margin: 0.75rem 0; }
-    .queue-item {
-      display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
-      padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 8px;
-      font-size: 0.9rem; margin-bottom: 0.4rem;
-    }
-    .queue-item button { flex: none; padding: 0.15rem 0.6rem; font-size: 0.85rem; }
-    /* Distil-inspired result header treatment */
-    .result-header h3 {
-      font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase;
-      color: var(--accent);
     }
   </style>
 </head>
@@ -556,13 +668,13 @@
         <form id="upload-form">
           <div class="file-input-wrapper">
             <div class="file-input" id="file-label">
-              <span class="nav-icon">📁</span><br>
+              <svg class="drop-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.5 4H9.5A2.5 2.5 0 0 0 7 6.5v19A2.5 2.5 0 0 0 9.5 28h13a2.5 2.5 0 0 0 2.5-2.5V10.5L18.5 4z"/><path d="M18 4v5.5a1 1 0 0 0 1 1h6"/><path d="M16 23v-7M12.8 18.8 16 15.6l3.2 3.2"/></svg>
               Tap to select EPUB, PDF, MOBI, or TXT
             </div>
             <input type="file" id="file" name="file" multiple accept=".txt,.md,.epub,.pdf,.mobi,.azw3,.azw,.prc,.docx,.html,.htm,.xhtml,.rtf,.fb2" required>
           </div>
           <button type="submit" class="primary" id="submit-btn">Extract Knowledge</button>
-          <button type="button" class="btn-outline" id="cancel-btn" style="display:none;margin-left:8px">Cancel</button>
+          <button type="button" class="btn-outline" id="cancel-btn" style="display:none">Cancel</button>
         </form>
 
         <div class="status-container" id="status-container">
@@ -579,7 +691,7 @@
       <section class="result-view" id="result-view">
         <div class="result-header">
           <h3 style="margin:0">Extraction</h3>
-          <button class="btn-outline" style="flex:none; padding: 0.4rem 0.8rem;" id="copy-btn">Copy</button>
+          <button class="btn-outline" id="copy-btn">Copy</button>
         </div>
         <p class="item-meta" id="result-meta" style="margin:-0.5rem 0 1rem 0;"></p>
         <div class="reader-container" id="result-content"></div>
@@ -612,7 +724,7 @@
   <div class="modal" id="reader-modal">
     <div class="modal-header">
       <h3 id="modal-title" style="margin:0; font-size: 1.1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width: 70%;">Title</h3>
-      <button class="close-modal" id="close-modal">✕</button>
+      <button class="close-modal" id="close-modal" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
     </div>
     <div class="modal-body">
       <div class="reader-container" id="modal-content"></div>
@@ -621,11 +733,11 @@
 
   <nav>
     <button class="nav-item active" data-target="view-extract">
-      <span class="nav-icon">⚡</span>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.9a1.4 1.4 0 0 1 1.8 0l8 6.6c.3.3.5.7.5 1.1V19a2.2 2.2 0 0 1-2.2 2.2h-3.6a1 1 0 0 1-1-1v-4.4a.8.8 0 0 0-.8-.8h-3.6a.8.8 0 0 0-.8.8v4.4a1 1 0 0 1-1 1H4.8A2.2 2.2 0 0 1 2.6 19v-8.4c0-.4.2-.8.5-1.1l8-6.6z"/></svg>
       <span>Home</span>
     </button>
     <button class="nav-item" data-target="view-library">
-      <span class="nav-icon">📚</span>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2.5" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="8.9" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="15.4" y="4.6" width="4.6" height="16.4" rx="1.1" transform="rotate(-12 17.7 12.8)"/></svg>
       <span>Library</span>
     </button>
   </nav>
@@ -844,6 +956,14 @@
       return resp.json();
     }
 
+    // Deterministic hue (0-359) from a filename, for generated cover art.
+    function coverHue(name) {
+      let h = 0;
+      const s = String(name || '');
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+      return h;
+    }
+
     async function renderLibrary() {
       const list = document.getElementById('library-list');
       list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Loading library…</div>';
@@ -868,8 +988,13 @@
       list.innerHTML = libraryView.map((item, idx) => {
         const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
         const sub = lines[0] ? lines[0].slice(0, 120) : '';
+        const coverTitle = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
         return `
         <div class="library-item">
+          <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="openReader(${idx})" aria-label="Read ${escapeHtml(coverTitle)}">
+            <span class="cover-genre">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>
+            <span class="cover-title">${escapeHtml(coverTitle)}</span>
+          </button>
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
             ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
