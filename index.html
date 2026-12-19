@@ -299,6 +299,20 @@
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Skeleton placeholders (library first paint) */
+    .skeleton {
+      background: linear-gradient(90deg, rgba(120, 120, 128, 0.12) 25%, rgba(120, 120, 128, 0.24) 37%, rgba(120, 120, 128, 0.12) 63%);
+      background-size: 400% 100%;
+      animation: shimmer 1.4s ease infinite;
+      border-radius: 8px;
+    }
+    @keyframes shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+    .skeleton-item { display: flex; flex-direction: column; gap: 10px; }
+    .skeleton-cover { aspect-ratio: 2 / 3; border-radius: 4px 8px 8px 4px; }
+    .skeleton-line { height: 12px; }
+    .skeleton-line.short { width: 55%; }
+    /* Drag-to-dismiss sheets */
+    .account-sheet, .modal { will-change: transform; transition: transform 0.25s var(--ease); }
     /* In-progress extraction banner in the Library list. */
     .lib-banner {
       grid-column: 1 / -1;
@@ -451,10 +465,6 @@
     }
     .upload-card { padding: 20px; margin-bottom: 1.75rem; }
     .account-box { padding: 20px; margin-bottom: 2rem; }
-    .library-item {
-      display: flex;
-      flex-direction: column;
-    }
 
     /* ---------- Upload ---------- */
     .file-input-wrapper { position: relative; margin-bottom: 16px; }
@@ -634,6 +644,8 @@
       margin-bottom: 1rem;
     }
     .result-header h3 { margin: 0; }
+    .result-actions { display: flex; gap: 8px; }
+    .result-actions .btn-outline { flex: none; min-height: 38px; padding: 0 14px; font-size: 0.8125rem; }
 
     .item-meta { font-size: 0.8125rem; color: var(--muted); }
 
@@ -716,7 +728,7 @@
     /* ---------- Library (shelf of generated covers) ---------- */
     .library-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
     .library-list > div:not(.library-item) { grid-column: 1 / -1; }
-    .library-item { background: transparent; border-radius: 0; padding: 0; gap: 12px; }
+    .library-item { display: flex; flex-direction: column; background: transparent; border-radius: 0; padding: 0; gap: 12px; }
     .library-item .genre-chip, .library-item .item-sub { display: none; }
 
     .cover {
@@ -892,6 +904,14 @@
 
     <!-- Extract View -->
     <main id="view-extract" class="view">
+      <section id="resume-card" class="continue-card" style="display:none">
+        <div class="continue-info">
+          <p class="continue-eyebrow">Extraction paused</p>
+          <h3 id="resume-title"></h3>
+          <p class="item-meta" id="resume-meta"></p>
+        </div>
+        <button type="button" class="btn-outline btn-accent" id="resume-btn">Resume</button>
+      </section>
       <div class="upload-card">
         <form id="upload-form">
           <div class="file-input-wrapper">
@@ -911,6 +931,7 @@
           </div>
           <div class="status-text" id="status-text">Ready</div>
           <span class="genre-chip" id="genre-label" style="display:none"></span>
+          <button type="button" class="btn-outline" id="retry-failed-btn" style="display:none; margin-top:8px;">Retry failed sections</button>
         </div>
         <div id="queue-list" class="queue-list"></div>
         <button type="button" class="btn-outline" id="clear-queue-btn" style="display:none">Clear queue</button>
@@ -919,7 +940,11 @@
       <section class="result-view" id="result-view">
         <div class="result-header">
           <h3 style="margin:0">Extraction</h3>
-          <button class="btn-outline" id="copy-btn">Copy</button>
+          <div class="result-actions">
+            <button class="btn-outline" id="copy-btn">Copy</button>
+            <button class="btn-outline" id="share-btn">Share</button>
+            <button class="btn-outline" id="download-btn">.md</button>
+          </div>
         </div>
         <p class="item-meta" id="result-meta" style="margin:-0.5rem 0 1rem 0;"></p>
         <div class="reader-container" id="result-content"></div>
@@ -963,6 +988,9 @@
         </button>
         <button type="button" class="font-btn" id="font-minus" aria-label="Smaller text">A−</button>
         <button type="button" class="font-btn" id="font-plus" aria-label="Larger text">A+</button>
+        <button type="button" class="font-btn" id="line-height-btn" aria-label="Line spacing">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h10"/><path d="M1.5 6v1.5M1.5 9.5V11" opacity="0.55"/></svg>
+        </button>
         <button class="close-modal" id="close-modal" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
       </div>
     </div>
@@ -1030,6 +1058,7 @@
         views.forEach(v => {
           v.classList.toggle('active', v.id === target);
         });
+        haptic();
         
         if (target === 'view-library') renderLibrary();
         if (target === 'view-home') renderHome();
@@ -1079,15 +1108,18 @@
     let idbPromise = null;
     const IDB_NAME = 'pareto-library';
     const IDB_STORE = 'extractions';
+    const RUN_STORE = 'runs';
+    const RUN_ID = 'current';
 
     function openIdb() {
       if (idbPromise) return idbPromise;
       idbPromise = new Promise((resolve, reject) => {
         if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB unavailable')); return; }
-        const req = indexedDB.open(IDB_NAME, 1);
+        const req = indexedDB.open(IDB_NAME, 2);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE, { keyPath: 'filename' });
+          if (!db.objectStoreNames.contains(RUN_STORE)) db.createObjectStore(RUN_STORE, { keyPath: 'id' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
@@ -1095,10 +1127,10 @@
       return idbPromise;
     }
 
-    function idbRun(mode, fn) {
+    function idbRun(mode, fn, storeName = IDB_STORE) {
       return openIdb().then((db) => new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, mode);
-        const out = fn(tx.objectStore(IDB_STORE));
+        const tx = db.transaction(storeName, mode);
+        const out = fn(tx.objectStore(storeName));
         tx.oncomplete = () => resolve(out && out.result !== undefined ? out.result : undefined);
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
@@ -1108,6 +1140,9 @@
     const idbGetAll = () => idbRun('readonly', (s) => s.getAll());
     const idbPut = (entry) => idbRun('readwrite', (s) => s.put(entry));
     const idbDelete = (filename) => idbRun('readwrite', (s) => s.delete(filename));
+    const idbRunGet = (id) => idbRun('readonly', (s) => s.get(id), RUN_STORE);
+    const idbRunPut = (state) => idbRun('readwrite', (s) => s.put(state), RUN_STORE);
+    const idbRunDelete = (id) => idbRun('readwrite', (s) => s.delete(id), RUN_STORE);
 
     function loadLibrary() {
       return libraryCache;
@@ -1162,6 +1197,72 @@
         if (el) el.textContent = text;
       }
     }
+
+    // ---- Resumable extraction ------------------------------------------
+    // The in-flight run (file bytes as base64, sections done so far) lives
+    // in IndexedDB, so a reload or iOS killing Safari can resume instead
+    // of losing the book.
+    let resumeState = null;
+    let lastRunRetry = null;
+
+    async function saveRunState(state) {
+      try {
+        // The file bytes are written once (initial save); later saves only
+        // update the small parts/progress record, not the multi-MB base64.
+        const { base, ...rest } = state;
+        if (base && state.nextIdx === 0) await idbRunPut({ id: RUN_ID + '-base', base });
+        await idbRunPut(rest);
+      } catch (e) { /* resume unavailable without IDB */ }
+    }
+    async function loadRunState() {
+      try {
+        const s = await idbRunGet(RUN_ID);
+        if (!s || s.nextIdx >= s.total) return null;
+        const b = await idbRunGet(RUN_ID + '-base');
+        if (!b || !b.base) return null;
+        return { ...s, base: b.base };
+      } catch (e) { return null; }
+    }
+    async function clearRunState() {
+      try { await idbRunDelete(RUN_ID); await idbRunDelete(RUN_ID + '-base'); } catch (e) {}
+      const card = document.getElementById('resume-card');
+      if (card) card.style.display = 'none';
+      resumeState = null;
+    }
+    async function showResumeCard() {
+      const card = document.getElementById('resume-card');
+      if (!card) return;
+      const state = await loadRunState();
+      if (!state) { card.style.display = 'none'; resumeState = null; return; }
+      resumeState = state;
+      document.getElementById('resume-title').textContent = String(state.filename).replace(/\.[a-z0-9]{2,5}$/i, '');
+      document.getElementById('resume-meta').textContent = 'section ' + state.nextIdx + ' of ' + state.total + ' saved';
+      card.style.display = '';
+    }
+
+    // ---- Pending account sync -------------------------------------------
+    // Library rows that failed to reach the server (offline etc.) are kept
+    // and retried when the connection returns, on Sync now, or on sign-in.
+    const PENDING_KEY = 'pareto-pending-sync';
+    function queuePendingSync(entry) {
+      try {
+        const list = (JSON.parse(localStorage.getItem(PENDING_KEY)) || []).filter(i => i.filename !== entry.filename);
+        list.push(entry);
+        localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-20)));
+      } catch (e) {}
+    }
+    async function flushPendingSync() {
+      if (!currentUser) return;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch (e) { return; }
+      if (!list.length) return;
+      const remaining = [];
+      for (const entry of list) {
+        try { await saveToServerLibrary(entry); } catch (e) { remaining.push(entry); }
+      }
+      try { localStorage.setItem(PENDING_KEY, JSON.stringify(remaining)); } catch (e) {}
+    }
+    window.addEventListener('online', () => { flushPendingSync(); });
 
     // Library: database (Supabase Postgres via /api/library) when configured, with the
     // localStorage copy as the on-device fallback. Completed extractions
@@ -1323,6 +1424,8 @@
           try { await saveToServerLibrary({ filename: item.filename, text: item.text, author: item.author, genre: item.genre, subtype: item.subtype, chunks: item.chunks, readPosition: item.readPosition || 0 }); pushed++; }
           catch (e) { failed++; lastError = e.message; console.warn('Library sync skipped for', item.filename, e.message); }
         }
+        // Rows queued while offline/signed-out go up now that we're connected.
+        await flushPendingSync();
         if (note) {
           if (pushed) note.textContent = 'Synced ' + pushed + ' extraction(s) to your account.';
           else if (failed) note.textContent = 'Sync failed: ' + lastError;
@@ -1478,7 +1581,10 @@
       if (libraryView.length || list.dataset.painted) {
         paintLibrary();
       } else {
-        list.innerHTML = '<div class="loading"><span class="spinner"></span>Loading library…</div>';
+        // Skeleton shelf instead of a spinner: no layout jump when data lands.
+        list.innerHTML = Array.from({ length: 4 }, () =>
+          '<div class="skeleton-item"><div class="skeleton skeleton-cover"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div>'
+        ).join('');
       }
 
       let server = await fetchServerLibrary();
@@ -1783,7 +1889,7 @@
       if (body) sectionScroll.set(oldIdx, body.scrollTop);
       el.dataset.section = idx;
       el.dataset.follow = '0';
-      // Persist reading position (by section) to on-device + server library.
+      haptic();
       const libIdx = el.dataset.libraryIdx;
       if (opts.persist !== false && libIdx != null) {
         const item = libraryView[Number(libIdx)];
@@ -1805,7 +1911,8 @@
           item.chunks = sections.length;
           item.lastReadAt = updated.lastReadAt;
           if (currentUser && currentReaderText) {
-            try { await saveToServerLibrary({ filename: item.filename, text: currentReaderText, author: item.author, genre: item.genre, subtype: item.subtype, chunks: sections.length, readPosition: idx }); } catch (e) {}
+            try { await saveToServerLibrary({ filename: item.filename, text: currentReaderText, author: item.author, genre: item.genre, subtype: item.subtype, chunks: sections.length, readPosition: idx }); }
+            catch (e) { queuePendingSync({ filename: item.filename, text: currentReaderText, author: item.author, genre: item.genre, subtype: item.subtype, chunks: sections.length, readPosition: idx }); }
           }
           updateContinueCard();
         }
@@ -1853,6 +1960,20 @@
       readerFontSize = Math.min(24, readerFontSize + 1);
       try { localStorage.setItem(FONT_KEY, String(readerFontSize)); } catch (e) {}
       applyReaderFont();
+    });
+
+    // Reader line spacing (cycles comfortable → airy), persisted.
+    const LH_KEY = 'pareto-reader-line-height';
+    const LH_VALUES = [1.7, 1.85, 2.0];
+    let readerLineHeight = parseFloat(localStorage.getItem(LH_KEY)) || 1.85;
+    function applyReaderLineHeight() { modalContent.style.lineHeight = String(readerLineHeight); }
+    applyReaderLineHeight();
+    document.getElementById('line-height-btn').addEventListener('click', () => {
+      const i = LH_VALUES.indexOf(readerLineHeight);
+      readerLineHeight = LH_VALUES[(i + 1) % LH_VALUES.length];
+      try { localStorage.setItem(LH_KEY, String(readerLineHeight)); } catch (e) {}
+      applyReaderLineHeight();
+      haptic();
     });
 
     // ---- In-book find ----
@@ -2019,6 +2140,77 @@
     document.getElementById('close-account').addEventListener('click', closeAccountSheet);
     accountModal.addEventListener('click', (e) => { if (e.target === accountModal) closeAccountSheet(); });
 
+    // Drag a sheet/modal down to dismiss (native-app feel). Only starts
+    // when the scrollable content is at the top, so reading is unaffected.
+    function enableDragDismiss(sheetEl, scrollEl, onClose) {
+      let startY = null;
+      let delta = 0;
+      sheetEl.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) { startY = null; return; }
+        startY = (scrollEl.scrollTop || 0) > 0 ? null : e.touches[0].clientY;
+        delta = 0;
+      }, { passive: true });
+      sheetEl.addEventListener('touchmove', (e) => {
+        if (startY == null) return;
+        delta = e.touches[0].clientY - startY;
+        if (delta > 0) {
+          sheetEl.style.transition = 'none';
+          sheetEl.style.transform = 'translateY(' + delta + 'px)';
+        }
+      }, { passive: true });
+      sheetEl.addEventListener('touchend', () => {
+        if (startY == null) return;
+        startY = null;
+        sheetEl.style.transition = '';
+        sheetEl.style.transform = '';
+        if (delta > 110) onClose();
+        delta = 0;
+      }, { passive: true });
+    }
+    enableDragDismiss(document.querySelector('.account-sheet'), document.querySelector('.account-sheet'), closeAccountSheet);
+    enableDragDismiss(modal, document.querySelector('.modal-body'), closeReaderModal);
+
+    // Resume an interrupted extraction from the Extract tab.
+    document.getElementById('resume-btn').addEventListener('click', async () => {
+      if (!resumeState || extractionRunning) return;
+      const state = resumeState;
+      document.getElementById('resume-card').style.display = 'none';
+      extractionRunning = true;
+      try { await runExtraction(null, state); } finally { extractionRunning = false; }
+    });
+
+    // Manual retry for sections that failed in the last run: recovered text
+    // is appended under a "Recovered sections" heading so the culled result
+    // is never overwritten.
+    document.getElementById('retry-failed-btn').addEventListener('click', async () => {
+      const ctx = lastRunRetry;
+      if (!ctx) return;
+      const btn = document.getElementById('retry-failed-btn');
+      btn.disabled = true;
+      const recovered = [];
+      for (const idx of ctx.failed) {
+        try {
+          const data = await postJson({ ...ctx.base, chunkIndex: idx });
+          const text = data.text || '';
+          if (text && !text.includes('_(skipped:')) recovered.push(text);
+        } catch (e) { /* keep going */ }
+      }
+      btn.disabled = false;
+      btn.style.display = 'none';
+      lastRunRetry = null;
+      if (!recovered.length) { statusText.textContent = 'Retry finished — no additional sections recovered.'; return; }
+      const finalText = ctx.parts.join('\n\n') + '\n\n## Recovered sections\n\n' + recovered.join('\n\n');
+      renderReader(resultContent, finalText);
+      resultView.classList.add('visible');
+      saveToLibrary({ filename: ctx.name, text: finalText, author: ctx.author, genre: ctx.genre, subtype: ctx.subtype, chunks: ctx.total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+      try {
+        await saveToServerLibrary({ filename: ctx.name, text: finalText, author: ctx.author, genre: ctx.genre, subtype: ctx.subtype, chunks: ctx.total, readPosition: 0 });
+      } catch (e) {
+        queuePendingSync({ filename: ctx.name, text: finalText, author: ctx.author, genre: ctx.genre, subtype: ctx.subtype, chunks: ctx.total, readPosition: 0 });
+      }
+      statusText.textContent = 'Recovered ' + recovered.length + ' section(s).';
+    });
+
     // One JSON POST with text-first parsing: platform error pages (HTML)
     // become a readable Error with .status instead of a JSON parse crash.
     // `signal` (AbortSignal) aborts the request when the user cancels.
@@ -2077,6 +2269,8 @@
     // the queue).
     function finishCancelled() {
       activeExtractionFilename = '';
+      releaseWakeLock();
+      clearRunState();
       submitBtn.disabled = false;
       submitBtn.textContent = 'Extract Knowledge';
       statusText.textContent = 'Extraction cancelled';
@@ -2187,10 +2381,8 @@
       return true;
     }
 
-    async function runExtraction(file) {
+    async function runExtraction(file, resume = null) {
       extractionCancelled = false;
-      activeExtractionFilename = file.name;
-      if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
       const ac = new AbortController();
       extractionAbort = ac;
       cancelBtn.style.display = 'inline-block';
@@ -2198,38 +2390,64 @@
       submitBtn.textContent = 'Preparing...';
       statusContainer.classList.add('visible');
       progressBar.style.width = '5%';
-      statusText.textContent = 'Running ' + file.name + '…';
+      document.getElementById('retry-failed-btn').style.display = 'none';
       resultView.classList.remove('visible');
 
+      // Resume an interrupted run (state kept in IndexedDB) or probe a
+      // fresh file. Everything after this block is identical either way.
+      let name, base, total, genre, subtype, author, bookWords;
+      let parts, doneCount, startIdx;
       try {
-        const contentBase64 = await fileToBase64(file);
-        const base = { filename: file.name, contentBase64 };
+        if (resume) {
+          name = resume.filename;
+          base = resume.base;
+          total = resume.total;
+          genre = resume.genre || '';
+          subtype = resume.subtype || '';
+          author = resume.author || '';
+          bookWords = resume.bookWords || 0;
+          parts = resume.parts.slice();
+          doneCount = parts.filter((p) => p && !p.includes('_(skipped:')).length;
+          startIdx = resume.nextIdx;
+          statusText.textContent = 'Resuming ' + name + ' from section ' + (startIdx + 1) + ' of ' + total + '…';
+        } else {
+          name = file.name;
+          statusText.textContent = 'Running ' + name + '…';
+          const contentBase64 = await fileToBase64(file);
+          base = { filename: name, contentBase64 };
 
-        // 1) Probe
-        statusText.textContent = 'Analyzing book...';
-        progressBar.style.width = '10%';
-        const probe = await postJson({ ...base, probe: true }, ac.signal);
-        if (isCancelled()) {
-          finishCancelled();
-          return;
+          // 1) Probe
+          statusText.textContent = 'Analyzing book...';
+          progressBar.style.width = '10%';
+          const probe = await postJson({ ...base, probe: true }, ac.signal);
+          if (isCancelled()) {
+            finishCancelled();
+            return;
+          }
+
+          total = probe.chunks || 1;
+          genre = probe.genre || '';
+          subtype = probe.subtype || '';
+          // Author from parsed book metadata (EPUB/MOBI/PDF/DOCX…); TXT has none.
+          const bookMeta = probe.book || {};
+          author = String(bookMeta.author || bookMeta.creator || bookMeta.writer || '').trim();
+          bookWords = probe.wordCount || 0;
+          parts = [];
+          doneCount = 0;
+          startIdx = 0;
+          await saveRunState({ id: RUN_ID, filename: name, base, total, genre, subtype, author, bookWords, parts, nextIdx: 0, updatedAt: Date.now() });
         }
-
-        const total = probe.chunks || 1;
-        const genre = probe.genre || '';
-        const subtype = probe.subtype || '';
-        // Author from parsed book metadata (EPUB/MOBI/PDF/DOCX…); TXT has none.
-        const bookMeta = probe.book || {};
-        const author = String(bookMeta.author || bookMeta.creator || bookMeta.writer || '').trim();
+        activeExtractionFilename = name;
+        lastResultFilename = name;
+        acquireWakeLock();
+        if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
         if (genreLabelEl) {
           genreLabelEl.textContent = genreLabel(genre, subtype);
           genreLabelEl.style.display = genre ? 'inline-block' : 'none';
         }
-        const bookWords = probe.wordCount || 0;
         resultMeta.textContent = '';
         delete resultContent.dataset.follow;
-        resultContent.dataset.section = '0';
-        const parts = [];
-        let doneCount = 0;
+        resultContent.dataset.section = String(startIdx);
         let fatal = null;
         const failedIdxs = [];
         const runStartedAt = Date.now();
@@ -2237,12 +2455,13 @@
         // 2) Extraction loop — per-section failure isolation: one bad
         //    section becomes a quiet note and the rest still extract.
         //    Only auth/model-config errors (401/404) stop the run.
-        for (let idx = 0; idx < total; idx++) {
+        for (let idx = startIdx; idx < total; idx++) {
           if (isCancelled()) break;
           const p = Math.round(10 + (idx / total) * 85);
           progressBar.style.width = p + '%';
           const elapsed = Date.now() - runStartedAt;
-          const eta = idx > 0 ? Math.round((elapsed / idx) * (total - idx) / 1000) : null;
+          const doneSoFar = idx - startIdx;
+          const eta = doneSoFar > 0 ? Math.round((elapsed / doneSoFar) * (total - idx) / 1000) : null;
           statusText.textContent = `Extracting section ${idx + 1} of ${total}` + (eta != null ? ` · ~${eta}s left` : '') + '...';
 
           // One automatic retry for truncated/failed sections: a fresh
@@ -2285,10 +2504,11 @@
             ? `${cw.toLocaleString()} words · ~${Math.round((cw / bookWords) * 1000) / 10}% of book`
             : `${cw.toLocaleString()} words`;
 
-          // Save progress so far
-          const progressEntry = { filename: file.name, text: currentText, author, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null };
+          // Save progress so far (device library + resumable run state).
+          const progressEntry = { filename: name, text: currentText, author, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null };
           saveToLibrary(progressEntry);
           upsertLibraryView(progressEntry);
+          await saveRunState({ id: RUN_ID, filename: name, base, total, genre, subtype, author, bookWords, parts, nextIdx: idx + 1, updatedAt: Date.now() });
         }
         // One extra round for sections that failed outright: each retry is
         // a fresh request with a full new time budget.
@@ -2308,7 +2528,8 @@
           const retriedText = parts.join('\n\n');
           renderReader(resultContent, retriedText);
           resultView.classList.add('visible');
-          saveToLibrary({ filename: file.name, text: retriedText, author, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+          saveToLibrary({ filename: name, text: retriedText, author, genre, subtype, chunks: total, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+          await saveRunState({ id: RUN_ID, filename: name, base, total, genre, subtype, author, bookWords, parts, nextIdx: total, updatedAt: Date.now() });
         }
 
         if (fatal && doneCount === 0) throw fatal;
@@ -2375,13 +2596,22 @@
         }
 
         // Sync the finished extraction to the database library (non-fatal:
-        // localStorage already holds it; 503 simply means DB not set up yet).
+        // the device copy already holds it; failures are queued for retry).
         try {
-          await saveToServerLibrary({ filename: file.name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, doneCount, readPosition: 0 });
+          await saveToServerLibrary({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, doneCount, readPosition: 0 });
           statusText.textContent = 'Extraction complete — saved to library.';
         } catch (e) {
           console.warn('Server library save skipped:', e.message);
+          queuePendingSync({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, readPosition: 0 });
           statusText.textContent = 'Extraction complete — saved on this device only (account sync failed: ' + e.message.slice(0, 120) + ')';
+        }
+
+        await clearRunState();
+        if (failedIdxs.length) {
+          lastRunRetry = { base, parts, total, name, genre, subtype, author, failed: failedIdxs.slice() };
+          const retryBtn = document.getElementById('retry-failed-btn');
+          retryBtn.textContent = 'Retry ' + failedIdxs.length + ' failed section(s)';
+          retryBtn.style.display = 'inline-block';
         }
 
         progressBar.style.width = '100%';
@@ -2390,6 +2620,7 @@
           ? `Extraction complete — ${finalWords.toLocaleString()} words (~${Math.round((finalWords / bookWords) * 1000) / 10}% of book).`
           : 'Extraction complete!';
         activeExtractionFilename = '';
+        releaseWakeLock();
         if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
         submitBtn.disabled = false;
         submitBtn.textContent = 'Extract Knowledge';
@@ -2400,6 +2631,7 @@
 
       } catch (err) {
         activeExtractionFilename = '';
+        releaseWakeLock();
         if (isCancelled()) {
           finishCancelled();
           return;
@@ -2409,6 +2641,8 @@
         submitBtn.disabled = false;
         submitBtn.textContent = 'Extract Knowledge';
         statusText.textContent = 'Failed';
+        // Keep the run state so the extraction can resume from the Extract tab.
+        showResumeCard();
       }
     }
 
@@ -2447,18 +2681,70 @@
       }
     });
 
+    // ---- Share / export / wake lock / haptics ----
+    function haptic(ms = 8) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+
+    let lastResultFilename = '';
+    function currentResultText() { return resultContent._rawText || resultContent.innerText || ''; }
+    function resultBaseName() { return (lastResultFilename || 'extraction').replace(/\.[a-z0-9]{2,5}$/i, ''); }
+
     document.getElementById('copy-btn').addEventListener('click', () => {
-      const text = resultContent._rawText || resultContent.innerText;
+      const text = currentResultText();
+      haptic();
       navigator.clipboard.writeText(text).then(() => {
-        const oldText = document.getElementById('copy-btn').textContent;
-        document.getElementById('copy-btn').textContent = 'Copied!';
-        setTimeout(() => { document.getElementById('copy-btn').textContent = oldText; }, 2000);
+        const btn = document.getElementById('copy-btn');
+        const oldText = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = oldText; }, 2000);
       });
+    });
+
+    document.getElementById('share-btn').addEventListener('click', async () => {
+      const text = currentResultText();
+      if (!text) return;
+      haptic();
+      if (navigator.share) {
+        try { await navigator.share({ title: resultBaseName(), text }); } catch (e) {}
+      } else {
+        try { await navigator.clipboard.writeText(text); } catch (e) {}
+      }
+    });
+
+    document.getElementById('download-btn').addEventListener('click', () => {
+      const text = currentResultText();
+      if (!text) return;
+      haptic();
+      const blob = new Blob([text], { type: 'text/markdown' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = resultBaseName() + '.md';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    });
+
+    // Keep the screen awake while an extraction runs (iOS locks otherwise).
+    let wakeLock = null;
+    async function acquireWakeLock() {
+      try {
+        if ('wakeLock' in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; });
+        }
+      } catch (e) {}
+    }
+    function releaseWakeLock() {
+      if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && activeExtractionFilename) acquireWakeLock();
     });
 
     initLibrary().then(() => {
       if (document.getElementById('view-library').classList.contains('active')) renderLibrary();
       renderHome();
+      showResumeCard();
     });
     initAuth();
     // PWA: cache the app shell for instant launches and offline use.
