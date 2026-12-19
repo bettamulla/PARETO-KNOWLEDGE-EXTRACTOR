@@ -916,6 +916,36 @@ module.exports = async function handler(req, res) {
   try {
     // 1. Read upload: JSON+base64 (frontend/deployed) or multipart fallback
     const ct = (req.headers["content-type"] || "").toLowerCase();
+
+    // AI recommendations (online): no file, just the titles the reader kept.
+    if (ct.includes("application/json")) {
+      const bodyObj = await readJsonBody(req);
+      if (bodyObj && bodyObj.suggest === true) {
+        const titles = (Array.isArray(bodyObj.titles) ? bodyObj.titles : []).slice(0, 20).map((t) => String(t).slice(0, 200));
+        const genres = (Array.isArray(bodyObj.genres) ? bodyObj.genres : []).slice(0, 20).map((g) => String(g).slice(0, 60));
+        if (!titles.length) { send(res, 400, { error: "titles is required for suggestions" }); return; }
+        const recPrompt = `ROLE: BOOK RECOMMENDER
+The reader kept these books after extracting their most valuable 20%: ${titles.join("; ")}.
+Genres: ${genres.join(", ") || "unknown"}.
+Suggest 5 books they would likely find interesting: 3 closely related and 2 adjacent-but-fresh. For each give title, author, and one sentence (max 20 words) on why.
+Only recommend real published books. Output ONLY a JSON array, no prose: [{"title":"","author":"","why":""}]`;
+        const raw = await callNvidia(recPrompt, "Recommend from these titles: " + titles.join("; "), "recommendations", 40000, 700);
+        let suggestions = [];
+        try {
+          const m = raw.match(/\[[\s\S]*\]/);
+          const parsed = JSON.parse(m ? m[0] : raw);
+          if (Array.isArray(parsed)) suggestions = parsed;
+        } catch (e) { suggestions = []; }
+        suggestions = suggestions.slice(0, 6)
+          .map((s) => ({ title: String(s.title || "").slice(0, 200), author: String(s.author || "").slice(0, 120), why: String(s.why || "").slice(0, 200) }))
+          .filter((s) => s.title);
+        send(res, 200, { suggest: true, suggestions, raw: suggestions.length ? undefined : raw.slice(0, 2000) });
+        return;
+      }
+      // Not a suggestion request: hand the parsed body to the upload path.
+      req.body = bodyObj;
+    }
+
     const file = ct.includes("application/json") ? await readJsonUpload(req) : await readUpload(req);
     const extension = file.name.split(".").pop()?.toLowerCase() || "";
 

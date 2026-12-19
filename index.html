@@ -399,6 +399,12 @@
     .recent-item:active { background: var(--surface-2); }
     .recent-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
     .recent-meta { flex: none; font-size: 0.75rem; color: var(--muted); }
+    /* Home: AI suggestions */
+    .suggest-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .suggest-item { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--surface); border-radius: 14px; }
+    .suggest-title { font-weight: 600; font-size: 0.9375rem; }
+    .suggest-author { color: var(--muted); font-size: 0.8125rem; }
+    .suggest-why { color: var(--muted); font-size: 0.8125rem; line-height: 1.45; margin-top: 2px; }
     /* Account bottom sheet */
     .account-modal { background: rgba(0, 0, 0, 0.55); justify-content: flex-end; }
     .account-sheet {
@@ -963,6 +969,9 @@
       </section>
       <h3>Recent</h3>
       <div id="recent-list" class="recent-list"></div>
+      <h3>For you</h3>
+      <div id="suggest-list" class="suggest-list"></div>
+      <button type="button" class="btn-outline" id="suggest-btn" style="width:100%; margin-bottom:1.75rem">Get suggestions</button>
       <h3>On this device</h3>
       <p class="item-meta" id="home-storage"></p>
     </section>
@@ -2101,6 +2110,7 @@
     function renderHome() {
       updateContinueCard();
       updateStorageUsage();
+      renderSuggestions();
       const list = document.getElementById('recent-list');
       if (!list) return;
       const recent = libraryCache
@@ -2125,6 +2135,70 @@
     document.getElementById('recent-list').addEventListener('click', (e) => {
       const btn = e.target.closest ? e.target.closest('[data-filename]') : null;
       if (btn) openByFilename(btn.dataset.filename);
+    });
+
+    // ---- For you: AI recommendations (online, cached per library) ----
+    const SUGGEST_KEY = 'pareto-suggestions-v1';
+    const librarySignature = () => libraryCache.map(i => i.filename).sort().join('|');
+    function loadSuggestionCache() {
+      try { return JSON.parse(localStorage.getItem(SUGGEST_KEY)) || null; } catch (e) { return null; }
+    }
+
+    function renderSuggestions() {
+      const list = document.getElementById('suggest-list');
+      const btn = document.getElementById('suggest-btn');
+      if (!list || !btn) return;
+      const cached = loadSuggestionCache();
+      const fresh = cached && cached.signature === librarySignature() && Array.isArray(cached.items) && cached.items.length;
+      if (!fresh) {
+        list.innerHTML = '';
+        btn.style.display = libraryCache.length ? '' : 'none';
+        btn.textContent = 'Get suggestions';
+        return;
+      }
+      // Never suggest a book already in the library.
+      const owned = new Set(libraryCache.map(i => String(i.filename).toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, '')));
+      const items = cached.items.filter(s => !owned.has(String(s.title).toLowerCase()));
+      list.innerHTML = items.length
+        ? items.map(s => `<div class="suggest-item">
+            <span class="suggest-title">${escapeHtml(s.title)}</span>
+            <span class="suggest-author">${escapeHtml(s.author || '')}</span>
+            ${s.why ? `<span class="suggest-why">${escapeHtml(s.why)}</span>` : ''}
+          </div>`).join('')
+        : '<p class="item-meta">No new suggestions.</p>';
+      btn.style.display = '';
+      btn.textContent = 'New suggestions';
+    }
+
+    document.getElementById('suggest-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('suggest-btn');
+      const list = document.getElementById('suggest-list');
+      if (!libraryCache.length || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = 'Thinking…';
+      list.innerHTML = '<div class="loading"><span class="spinner"></span>Asking the model…</div>';
+      try {
+        const resp = await fetch('/api/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            suggest: true,
+            titles: libraryCache.slice(0, 20).map(i => String(i.filename).replace(/\.[a-z0-9]{2,5}$/i, '')),
+            genres: [...new Set(libraryCache.map(i => genreLabel(i.genre, i.subtype)))]
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+        const items = Array.isArray(data.suggestions) ? data.suggestions : [];
+        if (!items.length) throw new Error('No suggestions returned. Try again.');
+        try { localStorage.setItem(SUGGEST_KEY, JSON.stringify({ signature: librarySignature(), at: Date.now(), items })); } catch (e) {}
+        renderSuggestions();
+      } catch (e) {
+        list.innerHTML = '<p class="item-meta">' + escapeHtml(e.message) + '</p>';
+        btn.textContent = 'Try again';
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     // Account sheet (top-right icon).
