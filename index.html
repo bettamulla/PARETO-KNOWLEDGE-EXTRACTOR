@@ -283,6 +283,15 @@
       color: var(--muted);
     }
 
+    .item-sub {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin: 0.25rem 0 0.5rem 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .item-actions {
       display: flex;
       gap: 0.75rem;
@@ -607,7 +616,7 @@
   <nav>
     <button class="nav-item active" data-target="view-extract">
       <span class="nav-icon">⚡</span>
-      <span>Extract</span>
+      <span>Home</span>
     </button>
     <button class="nav-item" data-target="view-library">
       <span class="nav-icon">📚</span>
@@ -840,10 +849,14 @@
         return;
       }
 
-      list.innerHTML = libraryView.map((item, idx) => `
+      list.innerHTML = libraryView.map((item, idx) => {
+        const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
+        const sub = lines[0] ? lines[0].slice(0, 120) : '';
+        return `
         <div class="library-item">
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
+            ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
             <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
           </div>
           <div class="item-actions">
@@ -851,7 +864,8 @@
             <button class="btn-outline" onclick="deleteItem(${idx})">Delete</button>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     async function deleteItem(idx) {
