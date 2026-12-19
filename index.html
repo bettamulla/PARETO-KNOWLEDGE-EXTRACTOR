@@ -1022,6 +1022,7 @@
         <button class="close-modal" id="close-account" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
       </div>
       <p class="account-status" id="account-status">Checking…</p>
+      <p class="auth-note" id="library-error" style="display:none"></p>
       <div id="auth-form">
         <input class="auth-input" id="auth-email" type="email" autocomplete="email" placeholder="Email">
         <input class="auth-input" id="auth-password" type="password" autocomplete="current-password" placeholder="Password">
@@ -1041,13 +1042,13 @@
       <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2.5" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="8.9" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="15.4" y="4.6" width="4.6" height="16.4" rx="1.1" transform="rotate(-12 17.7 12.8)"/></svg>
       <span>Library</span>
     </button>
-    <button class="nav-item" data-target="view-extract">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.1 5.1 1.9-5.1 1.9L12 16.5l-1.9-5.1L5 9.5l5.1-1.9L12 2.5z"/><path d="M18.5 14.5l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.7z"/></svg>
-      <span>Extract</span>
-    </button>
     <button class="nav-item" data-target="view-home">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.9a1.4 1.4 0 0 1 1.8 0l8 6.6c.3.3.5.7.5 1.1V19a2.2 2.2 0 0 1-2.2 2.2h-3.6a1 1 0 0 1-1-1v-4.4a.8.8 0 0 0-.8-.8h-3.6a.8.8 0 0 0-.8.8v4.4a1 1 0 0 1-1 1H4.8A2.2 2.2 0 0 1 2.6 19v-8.4c0-.4.2-.8.5-1.1l8-6.6z"/></svg>
       <span>Home</span>
+    </button>
+    <button class="nav-item" data-target="view-extract">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.1 5.1 1.9-5.1 1.9L12 16.5l-1.9-5.1L5 9.5l5.1-1.9L12 2.5z"/><path d="M18.5 14.5l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.7z"/></svg>
+      <span>Extract</span>
     </button>
   </nav>
 
@@ -1449,6 +1450,15 @@
     // server copy can't be loaded (otherwise failures were console-only).
     let lastLibraryError = '';
 
+    // Library server problems are shown in the account sheet (next to
+    // sign-in), not in the book list.
+    function updateLibraryErrorUi() {
+      const el = document.getElementById('library-error');
+      if (!el) return;
+      el.textContent = lastLibraryError || '';
+      el.style.display = lastLibraryError ? '' : 'none';
+    }
+
     async function fetchServerLibrary() {
       try {
         let resp = await fetch('/api/library', { headers: authHeaders() });
@@ -1464,13 +1474,17 @@
         }
         if (!resp.ok) {
           const t = await resp.text().catch(() => '');
-          lastLibraryError = 'Library server HTTP ' + resp.status + ': ' + t.slice(0, 300);
-          return null; // 401 signed out / 503 db not configured -> device-only view
+          lastLibraryError = resp.status === 401
+            ? 'Sign in to sync your library across devices.'
+            : 'Library server HTTP ' + resp.status + ': ' + t.slice(0, 300);
+          updateLibraryErrorUi();
+          return null; // signed out / db unavailable -> device-only view
         }
         lastLibraryError = '';
+        updateLibraryErrorUi();
         const data = await resp.json();
         return Array.isArray(data.items) ? data.items : null;
-      } catch (e) { lastLibraryError = 'Library fetch failed: ' + e.message; return null; }
+      } catch (e) { lastLibraryError = 'Library fetch failed: ' + e.message; updateLibraryErrorUi(); return null; }
     }
 
     async function saveToServerLibrary(entry) {
@@ -1513,26 +1527,22 @@
     function paintLibrary() {
       const list = document.getElementById('library-list');
       if (!libraryView.length) {
-        list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>'
-          + (lastLibraryError ? `<div style="text-align:center; padding: 0 1rem 2rem; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>` : '');
+        list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>';
         return;
       }
       const extractingBanner = activeExtractionFilename
         ? `<div class="lib-banner"><span class="spinner"></span>Extracting ${escapeHtml(activeExtractionFilename)}…</div>`
-        : '';
-      const errorBanner = lastLibraryError
-        ? `<div style="grid-column: 1 / -1; padding: 0.75rem 1rem; margin-bottom: 1rem; border: 1px solid var(--danger); border-radius: 14px; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>`
         : '';
       const matches = ({ item }) => !libraryFilter || [item.filename, item.author, item.genre, item.subtype, item.text]
         .some(v => String(v || '').toLowerCase().includes(libraryFilter));
       // Keep the real index so onclick handlers still address libraryView.
       const rows = libraryView.map((item, idx) => ({ item, idx })).filter(matches);
       if (!rows.length) {
-        list.innerHTML = extractingBanner + errorBanner
+        list.innerHTML = extractingBanner
           + `<div style="text-align:center; padding: 2rem 1rem; color: var(--muted);">No matches for “${escapeHtml(libraryFilter)}”.</div>`;
         return;
       }
-      list.innerHTML = extractingBanner + errorBanner + rows.map(({ item, idx }) => {
+      list.innerHTML = extractingBanner + rows.map(({ item, idx }) => {
         const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
         const sub = lines[0] ? lines[0].slice(0, 120) : '';
         const coverTitle = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
