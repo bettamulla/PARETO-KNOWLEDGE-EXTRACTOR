@@ -360,6 +360,39 @@
       backdrop-filter: blur(20px) saturate(180%);
     }
     .font-btn:active { transform: scale(0.93); background: var(--glass-hover); }
+    /* In-book find bar */
+    .find-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 20px 10px;
+    }
+    .find-row[hidden] { display: none; }
+    .find-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface-2);
+      color: var(--fg);
+      font: inherit;
+      font-size: 16px; /* prevents iOS zoom-on-focus */
+    }
+    .find-row input:focus { outline: none; border-color: var(--tint); }
+    .find-count { min-width: 2.6rem; text-align: center; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    mark.find-hit { background: rgba(10, 132, 255, 0.35); color: inherit; border-radius: 3px; }
+    /* Pull-to-refresh indicator (Library) */
+    #pull-indicator {
+      display: flex;
+      overflow: hidden;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      letter-spacing: 0.02em;
+      transition: height 0.12s ease;
+    }
     .upload-card { padding: 20px; margin-bottom: 1.75rem; }
     .account-box { padding: 20px; margin-bottom: 2rem; }
     .library-item {
@@ -859,6 +892,9 @@
         <p class="auth-note" id="auth-note"></p>
       </div>
       <h3 style="margin-top:0">Saved Extractions</h3>
+      <p class="item-meta" id="storage-usage"></p>
+      <div id="pull-indicator" aria-hidden="true" style="height:0"></div>
+      <input class="auth-input" id="library-search" type="search" placeholder="Search library" autocomplete="off" style="margin-bottom:1rem">
       <div id="library-list" class="library-list"></div>
     </section>
 
@@ -869,10 +905,19 @@
     <div class="modal-header">
       <h3 id="modal-title" style="margin:0; font-size: 1.1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width: 70%;">Title</h3>
       <div class="reader-tools">
+        <button type="button" class="font-btn" id="find-toggle" aria-label="Find in book">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
+        </button>
         <button type="button" class="font-btn" id="font-minus" aria-label="Smaller text">A−</button>
         <button type="button" class="font-btn" id="font-plus" aria-label="Larger text">A+</button>
         <button class="close-modal" id="close-modal" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
       </div>
+    </div>
+    <div class="find-row" id="find-row" hidden>
+      <input id="find-input" type="search" placeholder="Find in book" autocomplete="off">
+      <button type="button" class="font-btn" id="find-prev" aria-label="Previous match">↑</button>
+      <button type="button" class="font-btn" id="find-next" aria-label="Next match">↓</button>
+      <span id="find-count" class="find-count"></span>
     </div>
     <div class="modal-body">
       <div class="reader-container" id="modal-content"></div>
@@ -1020,6 +1065,20 @@
         try { libraryCache = JSON.parse(localStorage.getItem(LIB_KEY)) || []; } catch (e2) { libraryCache = []; }
       }
       updateContinueCard();
+      updateStorageUsage();
+    }
+
+    document.getElementById('library-search').addEventListener('input', (e) => {
+      libraryFilter = e.target.value.trim().toLowerCase();
+      paintLibrary();
+    });
+
+    // How much the on-device library occupies (2 bytes per text char).
+    function updateStorageUsage() {
+      const el = document.getElementById('storage-usage');
+      if (!el) return;
+      const bytes = libraryCache.reduce((n, i) => n + (i.text ? i.text.length * 2 : 0), 0);
+      el.textContent = libraryCache.length + ' saved · ~' + (bytes / (1024 * 1024)).toFixed(1) + ' MB on this device';
     }
 
     // Library: database (Supabase Postgres via /api/library) when configured, with the
@@ -1028,6 +1087,8 @@
     let libraryView = [];
     // Filename currently being extracted (shown as a live badge in the list).
     let activeExtractionFilename = '';
+    // Library search filter (lowercased); applied when painting the list.
+    let libraryFilter = '';
 
     // ---- Supabase Auth (email/password) ----
     // Your library rows are scoped to this account server-side; signing
@@ -1265,7 +1326,16 @@
       const errorBanner = lastLibraryError
         ? `<div style="grid-column: 1 / -1; padding: 0.75rem 1rem; margin-bottom: 1rem; border: 1px solid var(--danger); border-radius: 14px; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>`
         : '';
-      list.innerHTML = extractingBanner + errorBanner + libraryView.map((item, idx) => {
+      const matches = ({ item }) => !libraryFilter || [item.filename, item.author, item.genre, item.subtype, item.text]
+        .some(v => String(v || '').toLowerCase().includes(libraryFilter));
+      // Keep the real index so onclick handlers still address libraryView.
+      const rows = libraryView.map((item, idx) => ({ item, idx })).filter(matches);
+      if (!rows.length) {
+        list.innerHTML = extractingBanner + errorBanner
+          + `<div style="text-align:center; padding: 2rem 1rem; color: var(--muted);">No matches for “${escapeHtml(libraryFilter)}”.</div>`;
+        return;
+      }
+      list.innerHTML = extractingBanner + errorBanner + rows.map(({ item, idx }) => {
         const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
         const sub = lines[0] ? lines[0].slice(0, 120) : '';
         const coverTitle = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
@@ -1340,6 +1410,7 @@
       ];
       list.dataset.painted = '1';
       paintLibrary();
+      updateStorageUsage();
     }
 
     async function deleteItem(idx) {
@@ -1468,6 +1539,13 @@
     window.closeReaderModal = function() {
       modal.classList.remove('active');
       document.body.style.overflow = '';
+      const fr = document.getElementById('find-row');
+      if (fr) fr.hidden = true;
+      const fi = document.getElementById('find-input');
+      if (fi) fi.value = '';
+      const fc = document.getElementById('find-count');
+      if (fc) fc.textContent = '';
+      findState = { query: '', hits: [], pos: 0 };
     };
     document.getElementById('close-modal').addEventListener('click', closeReaderModal);
 
@@ -1579,12 +1657,38 @@
       el.innerHTML = nav + `<h3>${escapeHtml(s.title)}</h3>` + formatContent(s.body);
     }
 
+    // Pull-to-refresh on the Library tab (only when scrolled to the top).
+    (function initPullToRefresh() {
+      const view = document.getElementById('view-library');
+      const ind = document.getElementById('pull-indicator');
+      const THRESHOLD = 140;
+      let startY = null;
+      view.addEventListener('touchstart', (e) => {
+        startY = (window.scrollY <= 0 && e.touches.length === 1) ? e.touches[0].clientY : null;
+      }, { passive: true });
+      view.addEventListener('touchmove', (e) => {
+        if (startY == null) return;
+        const dy = e.touches[0].clientY - startY;
+        if (dy <= 0) { ind.style.height = '0px'; return; }
+        ind.style.height = Math.min(44, dy * 0.4) + 'px';
+        ind.textContent = dy > THRESHOLD ? 'Release to refresh' : 'Pull to refresh';
+      }, { passive: true });
+      view.addEventListener('touchend', (e) => {
+        if (startY == null) return;
+        const dy = e.changedTouches[0].clientY - startY;
+        startY = null;
+        ind.style.height = '0px';
+        ind.textContent = '';
+        if (dy > THRESHOLD) renderLibrary();
+      }, { passive: true });
+    })();
+
     // Section navigation shared by the Prev/Next buttons and horizontal
     // swipes. Remembers scroll position per section and persists the
     // reading position (plus last-read time for the Continue card).
     const sectionScroll = new Map();
 
-    async function navigateSection(el, delta) {
+    async function navigateSection(el, delta, opts = {}) {
       if (!el || typeof el._rawText !== 'string') return;
       const sections = splitSections(el._rawText);
       const oldIdx = parseInt(el.dataset.section || '0', 10) || 0;
@@ -1596,7 +1700,7 @@
       el.dataset.follow = '0';
       // Persist reading position (by section) to on-device + server library.
       const libIdx = el.dataset.libraryIdx;
-      if (libIdx != null) {
+      if (opts.persist !== false && libIdx != null) {
         const item = libraryView[Number(libIdx)];
         if (item) {
           const existing = loadLibrary().find(i => i.filename === item.filename) || {};
@@ -1665,6 +1769,94 @@
       try { localStorage.setItem(FONT_KEY, String(readerFontSize)); } catch (e) {}
       applyReaderFont();
     });
+
+    // ---- In-book find ----
+    const findRow = document.getElementById('find-row');
+    const findInput = document.getElementById('find-input');
+    const findCount = document.getElementById('find-count');
+    let findState = { query: '', hits: [], pos: 0 };
+
+    document.getElementById('find-toggle').addEventListener('click', () => {
+      const opening = findRow.hidden;
+      findRow.hidden = !opening;
+      if (opening) findInput.focus();
+      else clearFindHighlights();
+    });
+
+    function findHitSections(q) {
+      if (typeof modalContent._rawText !== 'string') return [];
+      const needle = q.toLowerCase();
+      return splitSections(modalContent._rawText)
+        .map((s, i) => ((s.title + '\n' + s.body).toLowerCase().includes(needle) ? i : -1))
+        .filter(i => i >= 0);
+    }
+
+    function clearFindHighlights() {
+      modalContent.querySelectorAll('mark.find-hit').forEach((m) => {
+        const parent = m.parentNode;
+        if (!parent) return;
+        parent.replaceChild(document.createTextNode(m.textContent), m);
+        parent.normalize();
+      });
+    }
+
+    function highlightFind(query) {
+      clearFindHighlights();
+      if (!query) return;
+      const q = query.toLowerCase();
+      const walker = document.createTreeWalker(modalContent, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (n.parentElement && n.parentElement.closest('.reader-nav, .genre-chip')) continue;
+        if (n.nodeValue && n.nodeValue.toLowerCase().includes(q)) nodes.push(n);
+      }
+      for (const n of nodes) {
+        const text = n.nodeValue;
+        const lower = text.toLowerCase();
+        const frag = document.createDocumentFragment();
+        let start = 0;
+        let i;
+        while ((i = lower.indexOf(q, start)) !== -1) {
+          if (i > start) frag.appendChild(document.createTextNode(text.slice(start, i)));
+          const mark = document.createElement('mark');
+          mark.className = 'find-hit';
+          mark.textContent = text.slice(i, i + q.length);
+          frag.appendChild(mark);
+          start = i + q.length;
+        }
+        if (!frag.childNodes.length) continue;
+        if (start < text.length) frag.appendChild(document.createTextNode(text.slice(start)));
+        n.parentNode.replaceChild(frag, n);
+      }
+    }
+
+    async function runFind(step) {
+      const q = findInput.value.trim();
+      if (!q) { findState = { query: '', hits: [], pos: 0 }; findCount.textContent = ''; clearFindHighlights(); return; }
+      if (q !== findState.query) {
+        findState = { query: q, hits: findHitSections(q), pos: 0 };
+      } else if (findState.hits.length) {
+        findState.pos = (findState.pos + step + findState.hits.length) % findState.hits.length;
+      }
+      findCount.textContent = findState.hits.length ? (findState.pos + 1) + '/' + findState.hits.length : '0';
+      if (!findState.hits.length) { clearFindHighlights(); return; }
+      const target = findState.hits[findState.pos];
+      const cur = parseInt(modalContent.dataset.section || '0', 10) || 0;
+      // Jumping to a match must not move the saved reading position.
+      if (target !== cur) await navigateSection(modalContent, target - cur, { persist: false });
+      highlightFind(q);
+      const first = modalContent.querySelector('mark.find-hit');
+      if (first) first.scrollIntoView({ block: 'center' });
+    }
+
+    findInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runFind(e.shiftKey ? -1 : 1); }
+      if (e.key === 'Escape') { findRow.hidden = true; clearFindHighlights(); }
+    });
+    findInput.addEventListener('input', () => { findState = { query: '', hits: [], pos: 0 }; findCount.textContent = ''; });
+    document.getElementById('find-next').addEventListener('click', () => runFind(1));
+    document.getElementById('find-prev').addEventListener('click', () => runFind(-1));
 
     // Home "Continue reading" card: the most recently read book with progress.
     function updateContinueCard() {
