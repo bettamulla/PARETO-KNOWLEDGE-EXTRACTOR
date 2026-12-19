@@ -241,8 +241,41 @@
     .item-progress {
       font-size: 0.75rem;
       color: var(--muted);
-      margin-top: 0.25rem;
+      margin-top: 0.5rem;
     }
+    .item-progress .progress-track {
+      height: 4px;
+      background: rgba(120, 120, 128, 0.32);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 5px;
+    }
+    .item-progress .progress-fill {
+      height: 100%;
+      background: var(--tint);
+      border-radius: 999px;
+      transition: width 0.35s var(--ease, ease);
+    }
+    /* Loading buffer: spinner shown while a book is cached/fetched. */
+    .loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 3rem 1rem;
+      color: var(--muted);
+      font-size: 0.9375rem;
+    }
+    .spinner {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      border: 2px solid rgba(120, 120, 128, 0.35);
+      border-top-color: var(--tint-text);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .upload-card { padding: 20px; margin-bottom: 1.75rem; }
     .account-box { padding: 20px; margin-bottom: 2rem; }
     .library-item {
@@ -626,6 +659,8 @@
     .modal-body {
       flex: 1;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
       padding: 8px 20px calc(3rem + var(--safe-area-bottom));
     }
     .modal-body .reader-container { max-width: 680px; margin: 0 auto; }
@@ -656,6 +691,11 @@
     @media (max-width: 480px) {
       h1 { font-size: 1.95rem; }
       .reader-container { font-size: 1.0625rem; line-height: 1.85; }
+      /* Cheaper backdrop blur = smoother scrolling on phones. */
+      nav {
+        -webkit-backdrop-filter: blur(16px) saturate(160%);
+        backdrop-filter: blur(16px) saturate(160%);
+      }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -1051,22 +1091,10 @@
       return h;
     }
 
-    async function renderLibrary() {
+    // Paint the current libraryView without touching the network. Kept
+    // separate so switching tabs / refreshing never blanks the list.
+    function paintLibrary() {
       const list = document.getElementById('library-list');
-      list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Loading library…</div>';
-      const local = loadLibrary();
-      let server = await fetchServerLibrary();
-      if (currentUser && server) {
-        await syncLocalLibraryToServer();
-        const refreshed = await fetchServerLibrary();
-        if (refreshed) server = refreshed;
-      }
-      const serverFiles = new Set((server || []).map(i => i.filename));
-      libraryView = [
-        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
-        ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }))
-      ];
-
       if (!libraryView.length) {
         list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>'
           + (lastLibraryError ? `<div style="text-align:center; padding: 0 1rem 2rem; color: var(--danger); font-size: 0.8rem; overflow-wrap: anywhere;">${escapeHtml(lastLibraryError)}</div>` : '');
@@ -1079,6 +1107,9 @@
         const lines = String(item.text || '').split('\n').map((s) => s.trim()).filter(Boolean);
         const sub = lines[0] ? lines[0].slice(0, 120) : '';
         const coverTitle = String(item.filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+        const pos = Math.max(0, Number(item.readPosition) || 0);
+        const total = Number(item.chunks) || 0;
+        const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
         return `
         <div class="library-item">
           <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="openReader(${idx})" aria-label="Read ${escapeHtml(coverTitle)}">
@@ -1089,7 +1120,10 @@
             <h4>${escapeHtml(item.filename)}</h4>
             ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
             <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
-            ${item.chunks ? `<div class="item-progress">Reading: ${item.readPosition || 0} / ${item.chunks} sections · ${Math.round(((item.readPosition || 0) / item.chunks) * 100)}%</div>` : ''}
+            ${total ? `<div class="item-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Reading progress">
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <span>${pct}% · section ${pos} of ${total}</span>
+            </div>` : ''}
           </div>
           <div class="item-actions">
             <button class="btn-outline btn-accent" onclick="openReader(${idx})">Read</button>
@@ -1098,6 +1132,42 @@
         </div>
       `;
       }).join('');
+    }
+
+    // Incremented per render; a slow server response from an older render
+    // is discarded instead of overwriting a newer list.
+    let libraryRenderSeq = 0;
+
+    async function renderLibrary() {
+      const list = document.getElementById('library-list');
+      const seq = ++libraryRenderSeq;
+      const local = loadLibrary();
+
+      // Immediate paint from what we already have (cache or device copy).
+      // Only the very first render shows the loading placeholder.
+      if (!libraryView.length && local.length) {
+        libraryView = local.map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }));
+      }
+      if (libraryView.length || list.dataset.painted) {
+        paintLibrary();
+      } else {
+        list.innerHTML = '<div class="loading"><span class="spinner"></span>Loading library…</div>';
+      }
+
+      let server = await fetchServerLibrary();
+      if (currentUser && server) {
+        await syncLocalLibraryToServer();
+        const refreshed = await fetchServerLibrary();
+        if (refreshed) server = refreshed;
+      }
+      if (seq !== libraryRenderSeq) return; // superseded by a newer render
+      const serverFiles = new Set((server || []).map(i => i.filename));
+      libraryView = [
+        ...(server || []).map(i => ({ filename: i.filename, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
+        ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }))
+      ];
+      list.dataset.painted = '1';
+      paintLibrary();
     }
 
     async function deleteItem(idx) {
@@ -1127,7 +1197,7 @@
       if (!item) return;
 
       modalTitle.textContent = item.filename;
-      modalContent.innerHTML = '<p>Loading…</p>';
+      modalContent.innerHTML = '<div class="loading"><span class="spinner"></span>Caching book…</div>';
       modal.classList.add('active');
       document.body.style.overflow = 'hidden';
       modalContent.dataset.libraryIdx = String(idx);
