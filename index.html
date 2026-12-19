@@ -275,15 +275,21 @@
     .file-input .drop-icon { width: 34px; height: 34px; color: var(--tint-text); }
     .file-input:hover, .file-input:focus { background: rgba(120, 120, 128, 0.26); color: var(--fg); }
 
+    /* Visually hidden but still focusable: the <label for="file"> is the tap
+       target on every browser (iOS included), and desktop drag-and-drop is
+       wired to the wrapper in script. */
     input[type="file"] {
       position: absolute;
-      width: 100%;
-      height: 100%;
-      top: 0;
-      left: 0;
-      opacity: 0;
-      cursor: pointer;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
     }
+    .file-input-wrapper.dragover .file-input { background: rgba(120, 120, 128, 0.30); color: var(--fg); }
 
     /* ---------- Buttons ---------- */
     button.primary {
@@ -672,11 +678,11 @@
       <div class="upload-card">
         <form id="upload-form">
           <div class="file-input-wrapper">
-            <div class="file-input" id="file-label">
+            <label class="file-input" id="file-label" for="file">
               <svg class="drop-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.5 4H9.5A2.5 2.5 0 0 0 7 6.5v19A2.5 2.5 0 0 0 9.5 28h13a2.5 2.5 0 0 0 2.5-2.5V10.5L18.5 4z"/><path d="M18 4v5.5a1 1 0 0 0 1 1h6"/><path d="M16 23v-7M12.8 18.8 16 15.6l3.2 3.2"/></svg>
-              Tap to select EPUB, PDF, MOBI, or TXT
-            </div>
-            <input type="file" id="file" name="file" multiple accept=".txt,.md,.epub,.pdf,.mobi,.azw3,.azw,.prc,.docx,.html,.htm,.xhtml,.rtf,.fb2" required>
+              <span id="file-label-text">Tap to select EPUB, PDF, MOBI, or TXT</span>
+            </label>
+            <input type="file" id="file" name="file" multiple>
           </div>
           <button type="submit" class="primary" id="submit-btn">Extract Knowledge</button>
           <button type="button" class="btn-outline" id="cancel-btn" style="display:none">Cancel</button>
@@ -771,10 +777,34 @@
     // File selection UI feedback
     const fileInput = document.getElementById('file');
     const fileLabel = document.getElementById('file-label');
+    const fileLabelText = document.getElementById('file-label-text');
+    const ALLOWED_EXT = ['txt','md','epub','pdf','mobi','azw3','azw','prc','docx','html','htm','xhtml','rtf','fb2'];
+    const fileExt = (name) => (String(name).split('.').pop() || '').toLowerCase();
+    const unsupportedFiles = (files) => Array.from(files || []).filter(f => !ALLOWED_EXT.includes(fileExt(f.name)));
     fileInput.addEventListener('change', () => {
-      if (fileInput.files.length) {
-        fileLabel.textContent = fileInput.files[0].name;
-        fileLabel.style.borderColor = 'var(--ink)';
+      if (!fileInput.files.length) return;
+      const names = Array.from(fileInput.files).map(f => f.name);
+      fileLabelText.textContent = names.length === 1 ? names[0] : names.length + ' files selected';
+      fileLabel.style.borderColor = 'var(--ink)';
+      const bad = unsupportedFiles(fileInput.files);
+      if (bad.length) {
+        fileLabelText.textContent = 'Unsupported: ' + bad.map(f => f.name).join(', ');
+      }
+    });
+    // Desktop drag-and-drop onto the upload area.
+    const dropZone = document.querySelector('.file-input-wrapper');
+    ['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    }));
+    ['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+    }));
+    dropZone.addEventListener('drop', (e) => {
+      if (e.dataTransfer && e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+        fileInput.dispatchEvent(new Event('change'));
       }
     });
 
@@ -1577,7 +1607,9 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const files = Array.from(fileInput.files || []);
-      if (!files.length) return;
+      if (!files.length) { statusText.textContent = 'Choose a file first.'; return; }
+      const bad = unsupportedFiles(files);
+      if (bad.length) { statusText.textContent = 'Unsupported file type: ' + bad.map(f => f.name).join(', '); return; }
       if (extractionRunning) {
         // Queue the selected files and run them after the current extraction.
         enqueueFiles(files);
