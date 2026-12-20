@@ -114,8 +114,21 @@
     }
     .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
     .topbar-brand { min-width: 0; }
-    .topbar h1 { margin: 0 0 0.35rem; font-size: 1.75rem; }
-    .topbar .subtitle { margin: 0; }
+    .eyebrow { letter-spacing: 0.06em; font-size: 0.75rem; }
+    .topbar h1 { margin: 0.15rem 0 0; font-size: 2rem; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+    .progress-ring {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .progress-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+    .progress-ring .ring-bg { fill: none; stroke: rgba(120, 120, 128, 0.32); stroke-width: 3; }
+    .progress-ring .ring-fill { fill: none; stroke: var(--tint); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 0.4s var(--ease); }
+    .progress-ring span { font-size: 0.6875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     .account-btn {
       flex: none;
       width: 44px;
@@ -152,13 +165,6 @@
       letter-spacing: -0.012em;
     }
 
-    .subtitle {
-      margin: 0;
-      font-size: 1rem;
-      line-height: 1.4;
-      color: var(--muted);
-    }
-
     /* ---------- Views ---------- */
     .view { display: none; animation: fadeIn 0.28s var(--ease); }
     .view.active { display: block; }
@@ -185,15 +191,23 @@
     /* ---------- Floating tab bar (glass capsule) ---------- */
     nav {
       position: fixed;
-      left: 50%;
+      left: 0;
+      right: 0;
       bottom: calc(12px + var(--safe-area-bottom));
-      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 0 12px;
+      z-index: 100;
+      pointer-events: none;
+    }
+    nav > * { pointer-events: auto; }
+    .nav-capsule {
       display: flex;
       align-items: center;
       gap: 2px;
-      height: auto;
       padding: 5px;
-      border: 0;
       border-radius: 999px;
       background: rgba(38, 38, 40, 0.55);
       -webkit-backdrop-filter: blur(30px) saturate(190%);
@@ -202,8 +216,28 @@
         inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
         0 0 0 0.5px rgba(255, 255, 255, 0.12),
         0 14px 36px rgba(0, 0, 0, 0.65);
-      z-index: 100;
     }
+    .nav-search {
+      flex: none;
+      width: 54px;
+      height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(38, 38, 40, 0.55);
+      -webkit-backdrop-filter: blur(30px) saturate(190%);
+      backdrop-filter: blur(30px) saturate(190%);
+      box-shadow:
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
+        0 0 0 0.5px rgba(255, 255, 255, 0.12),
+        0 14px 36px rgba(0, 0, 0, 0.65);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    .nav-search:active { transform: scale(0.94); }
+    .nav-search svg { width: 22px; height: 22px; }
 
     /* Soft scroll edge behind the tab bar */
     body::after {
@@ -218,7 +252,7 @@
 
     .nav-item {
       flex: none;
-      min-width: 104px;
+      min-width: 82px;
       height: 54px;
       display: flex;
       flex-direction: column;
@@ -356,49 +390,115 @@
     /* Home: continue-reading card */
     .continue-card {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
+      align-items: stretch;
+      gap: 16px;
       background: var(--surface);
       border-radius: 22px;
-      padding: 18px 20px;
-      margin-bottom: 1.75rem;
+      padding: 16px;
+      margin-bottom: 14px;
     }
-    .continue-info { min-width: 0; }
-    .continue-eyebrow { margin: 0 0 2px; font-size: 0.75rem; font-weight: 600; color: var(--tint-text); }
-    .continue-info h3 {
-      margin: 0;
-      font-family: var(--font-serif);
-      font-size: 1.05rem;
-      line-height: 1.25;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      overflow-wrap: anywhere;
-    }
-    .continue-info .item-meta { margin-top: 4px; }
-    .continue-card .btn-outline { flex: none; width: auto; }
-    /* Home: recent list */
-    .recent-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 1.75rem; }
-    .recent-item {
+    .continue-cover {
+      flex: none;
+      width: 74px;
+      min-height: 104px;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 1rem;
-      width: 100%;
-      padding: 14px 16px;
-      border: 0;
-      border-radius: 14px;
-      background: var(--surface);
-      color: var(--fg);
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
+      align-items: flex-end;
+      padding: 8px;
+      border-radius: 4px 7px 7px 4px;
+      background:
+        linear-gradient(90deg, rgba(0,0,0,0.38) 0, rgba(255,255,255,0.14) 3%, rgba(0,0,0,0) 7%),
+        linear-gradient(155deg, hsl(var(--h, 220) 52% 40%), hsl(calc(var(--h, 220) + 32) 58% 16%));
+      box-shadow: 0 0 0 0.5px rgba(255,255,255,0.14), 0 6px 18px rgba(0,0,0,0.5);
+      color: #fff;
+      font-family: var(--font-serif);
+      font-weight: 700;
+      font-size: 0.625rem;
+      line-height: 1.15;
+      overflow: hidden;
     }
-    .recent-item:active { background: var(--surface-2); }
-    .recent-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
-    .recent-meta { flex: none; font-size: 0.75rem; color: var(--muted); }
+    .continue-body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+    .continue-info { min-width: 0; flex: 1; }
+    .continue-card .btn-outline { flex: none; width: auto; }
+    .continue-eyebrow { margin: 0 0 2px; font-size: 0.75rem; font-weight: 600; color: var(--tint-text); }
+    .continue-body h3 { margin: 0; font-family: var(--font-serif); font-size: 1.15rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .continue-bar { height: 4px; margin: 8px 0; background: rgba(120, 120, 128, 0.32); border-radius: 999px; overflow: hidden; }
+    .continue-fill { height: 100%; width: 0%; background: var(--tint); border-radius: 999px; transition: width 0.35s var(--ease); }
+    .continue-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; }
+    .resume-btn { flex: none; min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--tint); color: #fff; font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+    .resume-btn:active { transform: scale(0.96); filter: brightness(0.92); }
+    /* Home: live extraction card */
+    .stat-card { background: var(--surface); border-radius: 22px; padding: 16px; margin-bottom: 14px; }
+    .stat-eyebrow { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--tint); animation: pulse 1.4s ease infinite; }
+    @keyframes pulse { 50% { opacity: 0.35; } }
+    .stat-title { margin: 0; font-weight: 600; }
+    /* Home: recently extracted row */
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .section-head h3 { margin-bottom: 12px; }
+    .link-more { border: 0; background: transparent; color: var(--muted); font-size: 1.5rem; line-height: 1; padding: 0 6px 10px; cursor: pointer; }
+    .recent-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 1.5rem; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
+    .recent-book { flex: none; width: 108px; border: 0; padding: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+    .mini-cover {
+      width: 100%;
+      aspect-ratio: 2 / 3;
+      display: flex;
+      align-items: flex-end;
+      padding: 10px;
+      border-radius: 4px 8px 8px 4px;
+      background:
+        linear-gradient(90deg, rgba(0,0,0,0.38) 0, rgba(255,255,255,0.14) 3%, rgba(0,0,0,0) 7%),
+        linear-gradient(155deg, hsl(var(--h) 52% 40%), hsl(calc(var(--h) + 32) 58% 16%));
+      box-shadow: 0 0 0 0.5px rgba(255,255,255,0.14), 0 8px 22px rgba(0,0,0,0.55);
+      color: #fff;
+      font-family: var(--font-serif);
+      font-weight: 700;
+      font-size: 0.75rem;
+      line-height: 1.15;
+      overflow: hidden;
+    }
+    .mini-caption { display: block; margin-top: 6px; font-size: 0.6875rem; color: var(--muted); }
+    /* Library: filter chips */
+    .chip-row { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 1rem; padding-bottom: 4px; touch-action: pan-x; }
+    .chip { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(120, 120, 128, 0.24); color: var(--fg); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+    .chip.active { background: var(--fg); color: #000; }
+    /* Extract: step checklist */
+    .step-list { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    .step-list li { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.9375rem; }
+    .step-icon { flex: none; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid rgba(120, 120, 128, 0.5); font-size: 0.7rem; }
+    .step-list li[data-state="done"] { color: var(--fg); }
+    .step-list li[data-state="done"] .step-icon { background: var(--tint); border-color: var(--tint); color: #fff; }
+    .step-list li[data-state="active"] { color: var(--fg); font-weight: 600; }
+    .step-list li[data-state="active"] .step-icon { border-color: rgba(120, 120, 128, 0.5); border-top-color: var(--tint); animation: spin 1s linear infinite; }
+    .step-detail { margin-left: auto; font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+    .safe-note { margin: 14px 4px 0; font-size: 0.75rem; line-height: 1.5; color: var(--muted); }
+    /* Library: extraction ring over a cover */
+    .cover { position: relative; }
+    .cover-ring {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: inherit;
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-align: center;
+      padding: 8px;
+    }
+    .cover-ring::before {
+      content: '';
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: conic-gradient(var(--tint) calc(var(--pct, 0) * 1%), rgba(255, 255, 255, 0.18) 0);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+    }
+    .new-chip { background: rgba(245, 245, 247, 0.9); color: #000; }
     /* Home: AI suggestions */
     .suggest-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
     .suggest-item { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--surface); border-radius: 14px; }
@@ -495,6 +595,8 @@
       transition: background 0.2s, color 0.2s, border-color 0.2s;
     }
     .file-input .drop-icon { width: 34px; height: 34px; color: var(--tint-text); }
+    .file-input .drop-title { font-size: 1.125rem; font-weight: 700; color: var(--fg); }
+    .file-input .drop-sub { font-size: 0.8125rem; color: var(--muted); }
     .file-input:hover, .file-input:focus { background: rgba(120, 120, 128, 0.26); color: var(--fg); }
 
     /* Visually hidden but still focusable: the <label for="file"> is the tap
@@ -883,7 +985,7 @@
       h1 { font-size: 1.95rem; }
       .reader-container { font-size: 1.0625rem; line-height: 1.85; }
       /* Cheaper backdrop blur = smoother scrolling on phones. */
-      nav {
+      .nav-capsule, .nav-search {
         -webkit-backdrop-filter: blur(16px) saturate(160%);
         backdrop-filter: blur(16px) saturate(160%);
       }
@@ -900,12 +1002,21 @@
   <div class="container">
     <header class="topbar">
       <div class="topbar-brand">
-        <h1>Pareto</h1>
-        <p class="subtitle">The 20% that gives you 80% of the value.</p>
+        <p class="eyebrow" id="today-label"></p>
+        <h1 id="page-title">Library</h1>
       </div>
-      <button type="button" class="account-btn" id="account-btn" aria-label="Account">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg>
-      </button>
+      <div class="topbar-actions">
+        <div class="progress-ring" id="progress-ring" role="img" aria-label="Reading progress">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle class="ring-bg" cx="18" cy="18" r="15.5"/>
+            <circle class="ring-fill" id="ring-fill" cx="18" cy="18" r="15.5"/>
+          </svg>
+          <span id="ring-label">0/0</span>
+        </div>
+        <button type="button" class="account-btn" id="account-btn" aria-label="Account">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg>
+        </button>
+      </div>
     </header>
 
     <!-- Extract View -->
@@ -923,7 +1034,8 @@
           <div class="file-input-wrapper">
             <label class="file-input" id="file-label" for="file">
               <svg class="drop-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.5 4H9.5A2.5 2.5 0 0 0 7 6.5v19A2.5 2.5 0 0 0 9.5 28h13a2.5 2.5 0 0 0 2.5-2.5V10.5L18.5 4z"/><path d="M18 4v5.5a1 1 0 0 0 1 1h6"/><path d="M16 23v-7M12.8 18.8 16 15.6l3.2 3.2"/></svg>
-              <span id="file-label-text">Tap to select EPUB, PDF, MOBI, or TXT</span>
+              <span class="drop-title">Add a book</span>
+              <span class="drop-sub" id="file-label-text">EPUB, PDF, MOBI, DOCX, TXT or HTML</span>
             </label>
             <input type="file" id="file" name="file" multiple>
           </div>
@@ -932,6 +1044,12 @@
         </form>
 
         <div class="status-container" id="status-container">
+          <ol class="step-list" id="step-list">
+            <li data-step="read" data-state="pending"><span class="step-icon">○</span><span class="step-text">Read the whole book</span></li>
+            <li data-step="genre" data-state="pending"><span class="step-icon">○</span><span class="step-text">Identify the genre</span></li>
+            <li data-step="vital" data-state="pending"><span class="step-icon">○</span><span class="step-text">Pull out the vital ideas</span><span class="step-detail" id="vital-detail"></span></li>
+            <li data-step="distil" data-state="pending"><span class="step-icon">○</span><span class="step-text">Distil the big idea</span></li>
+          </ol>
           <div class="progress-bar-bg">
             <div class="progress-bar-fill" id="progress-bar"></div>
           </div>
@@ -941,6 +1059,7 @@
         </div>
         <div id="queue-list" class="queue-list"></div>
         <button type="button" class="btn-outline" id="clear-queue-btn" style="display:none">Clear queue</button>
+        <p class="safe-note">Safe to leave this screen. Extraction keeps running, and resumes if you close the app.</p>
       </div>
 
       <section class="result-view" id="result-view">
@@ -960,25 +1079,48 @@
     <!-- Home View (dashboard) -->
     <section id="view-home" class="view">
       <section id="continue-card" class="continue-card" style="display:none">
-        <div class="continue-info">
-          <p class="continue-eyebrow">Continue reading</p>
+        <div class="continue-cover" id="continue-cover"><span id="continue-cover-title"></span></div>
+        <div class="continue-body">
+          <p class="continue-eyebrow">Continue</p>
           <h3 id="continue-title"></h3>
-          <p class="item-meta" id="continue-meta"></p>
+          <p class="item-meta" id="continue-author"></p>
+          <div class="continue-bar"><div class="continue-fill" id="continue-fill"></div></div>
+          <div class="continue-foot">
+            <span class="item-meta" id="continue-meta"></span>
+            <button type="button" class="resume-btn" id="continue-btn">Resume</button>
+          </div>
         </div>
-        <button type="button" class="btn-outline btn-accent" id="continue-btn">Resume</button>
       </section>
-      <h3>Recent</h3>
-      <div id="recent-list" class="recent-list"></div>
+
+      <div class="stat-card" id="extracting-card" style="display:none">
+        <p class="stat-eyebrow"><span class="dot-live"></span>Extracting</p>
+        <p class="stat-title" id="extracting-title"></p>
+        <div class="continue-bar"><div class="continue-fill" id="extracting-fill"></div></div>
+        <p class="item-meta" id="extracting-meta"></p>
+      </div>
+
+      <div class="section-head">
+        <h3>Recently extracted</h3>
+        <button type="button" class="link-more" id="recent-more" aria-label="Open library">›</button>
+      </div>
+      <div id="recent-row" class="recent-row"></div>
+
       <h3>For you</h3>
       <div id="suggest-list" class="suggest-list"></div>
       <button type="button" class="btn-outline" id="suggest-btn" style="width:100%; margin-bottom:1.75rem">Get suggestions</button>
+
       <h3>On this device</h3>
       <p class="item-meta" id="home-storage"></p>
     </section>
 
     <!-- Library View -->
     <section id="view-library" class="view active">
-      <h3 style="margin-top:0">Library</h3>
+      <div class="chip-row" id="library-filters">
+        <button type="button" class="chip active" data-filter="all">All</button>
+        <button type="button" class="chip" data-filter="extracting">Extracting</button>
+        <button type="button" class="chip" data-filter="progress">In progress</button>
+        <button type="button" class="chip" data-filter="finished">Finished</button>
+      </div>
       <p class="item-meta" id="storage-usage"></p>
       <div id="pull-indicator" aria-hidden="true" style="height:0"></div>
       <input class="auth-input" id="library-search" type="search" placeholder="Search library" autocomplete="off" style="margin-bottom:1rem">
@@ -1038,17 +1180,22 @@
   </div>
 
   <nav>
-    <button class="nav-item active" data-target="view-library">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2.5" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="8.9" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="15.4" y="4.6" width="4.6" height="16.4" rx="1.1" transform="rotate(-12 17.7 12.8)"/></svg>
-      <span>Library</span>
-    </button>
-    <button class="nav-item" data-target="view-home">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.9a1.4 1.4 0 0 1 1.8 0l8 6.6c.3.3.5.7.5 1.1V19a2.2 2.2 0 0 1-2.2 2.2h-3.6a1 1 0 0 1-1-1v-4.4a.8.8 0 0 0-.8-.8h-3.6a.8.8 0 0 0-.8.8v4.4a1 1 0 0 1-1 1H4.8A2.2 2.2 0 0 1 2.6 19v-8.4c0-.4.2-.8.5-1.1l8-6.6z"/></svg>
-      <span>Home</span>
-    </button>
-    <button class="nav-item" data-target="view-extract">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.1 5.1 1.9-5.1 1.9L12 16.5l-1.9-5.1L5 9.5l5.1-1.9L12 2.5z"/><path d="M18.5 14.5l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.7z"/></svg>
-      <span>Extract</span>
+    <div class="nav-capsule">
+      <button class="nav-item active" data-target="view-library">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2.5" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="8.9" y="3.5" width="4.6" height="17" rx="1.1"/><rect x="15.4" y="4.6" width="4.6" height="16.4" rx="1.1" transform="rotate(-12 17.7 12.8)"/></svg>
+        <span>Library</span>
+      </button>
+      <button class="nav-item" data-target="view-home">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.9a1.4 1.4 0 0 1 1.8 0l8 6.6c.3.3.5.7.5 1.1V19a2.2 2.2 0 0 1-2.2 2.2h-3.6a1 1 0 0 1-1-1v-4.4a.8.8 0 0 0-.8-.8h-3.6a.8.8 0 0 0-.8.8v4.4a1 1 0 0 1-1 1H4.8A2.2 2.2 0 0 1 2.6 19v-8.4c0-.4.2-.8.5-1.1l8-6.6z"/></svg>
+        <span>Home</span>
+      </button>
+      <button class="nav-item" data-target="view-extract">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.1 5.1 1.9-5.1 1.9L12 16.5l-1.9-5.1L5 9.5l5.1-1.9L12 2.5z"/><path d="M18.5 14.5l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.7z"/></svg>
+        <span>Extract</span>
+      </button>
+    </div>
+    <button type="button" class="nav-search" id="nav-search" aria-label="Search library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
     </button>
   </nav>
 
@@ -1058,7 +1205,8 @@
     // View Switching
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.view');
-    
+    const PAGE_TITLES = { 'view-library': 'Library', 'view-home': 'Home', 'view-extract': 'Extract' };
+
     navItems.forEach(item => {
       item.addEventListener('click', () => {
         const target = item.dataset.target;
@@ -1068,6 +1216,7 @@
         views.forEach(v => {
           v.classList.toggle('active', v.id === target);
         });
+        document.getElementById('page-title').textContent = PAGE_TITLES[target] || 'Pareto';
         haptic();
         
         if (target === 'view-library') renderLibrary();
@@ -1075,6 +1224,21 @@
         if (target === 'view-extract') updateContinueCard();
       });
     });
+
+    // Search button: jump to the Library tab and focus its search field.
+    document.getElementById('nav-search').addEventListener('click', () => {
+      const libBtn = document.querySelector('.nav-item[data-target="view-library"]');
+      if (libBtn) libBtn.click();
+      const s = document.getElementById('library-search');
+      if (s) {
+        s.scrollIntoView({ block: 'start' });
+        setTimeout(() => s.focus(), 60);
+      }
+    });
+
+    // Date eyebrow, e.g. "SUNDAY 20 DECEMBER".
+    document.getElementById('today-label').textContent =
+      new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
 
     // File selection UI feedback
     const fileInput = document.getElementById('file');
@@ -1198,6 +1362,15 @@
       paintLibrary();
     });
 
+    document.getElementById('library-filters').addEventListener('click', (e) => {
+      const chip = e.target.closest ? e.target.closest('.chip') : null;
+      if (!chip) return;
+      libraryStatusFilter = chip.dataset.filter;
+      document.querySelectorAll('#library-filters .chip').forEach(c => c.classList.toggle('active', c === chip));
+      paintLibrary();
+      haptic();
+    });
+
     // How much the on-device library occupies (2 bytes per text char).
     function updateStorageUsage() {
       const bytes = libraryCache.reduce((n, i) => n + (i.text ? i.text.length * 2 : 0), 0);
@@ -1280,8 +1453,11 @@
     let libraryView = [];
     // Filename currently being extracted (shown as a live badge in the list).
     let activeExtractionFilename = '';
+    let activeExtractionPercent = 0;
     // Library search filter (lowercased); applied when painting the list.
     let libraryFilter = '';
+    // Status chip: all | extracting | progress | finished.
+    let libraryStatusFilter = 'all';
 
     // ---- Supabase Auth (email/password) ----
     // Your library rows are scoped to this account server-side; signing
@@ -1535,13 +1711,21 @@
       const extractingBanner = activeExtractionFilename
         ? `<div class="lib-banner"><span class="spinner"></span>Extracting ${escapeHtml(activeExtractionFilename)}…</div>`
         : '';
-      const matches = ({ item }) => !libraryFilter || [item.filename, item.author, item.genre, item.subtype, item.text]
-        .some(v => String(v || '').toLowerCase().includes(libraryFilter));
+      const matches = ({ item }) => {
+        if (libraryFilter && ![item.filename, item.author, item.genre, item.subtype, item.text]
+          .some(v => String(v || '').toLowerCase().includes(libraryFilter))) return false;
+        const pos = Number(item.readPosition) || 0;
+        const total = Number(item.chunks) || 0;
+        if (libraryStatusFilter === 'extracting') return item.filename === activeExtractionFilename;
+        if (libraryStatusFilter === 'progress') return pos > 0 && (!total || pos < total);
+        if (libraryStatusFilter === 'finished') return total > 0 && pos >= total;
+        return true;
+      };
       // Keep the real index so onclick handlers still address libraryView.
       const rows = libraryView.map((item, idx) => ({ item, idx })).filter(matches);
       if (!rows.length) {
-        list.innerHTML = extractingBanner
-          + `<div style="text-align:center; padding: 2rem 1rem; color: var(--muted);">No matches for “${escapeHtml(libraryFilter)}”.</div>`;
+        const msg = libraryFilter ? `No matches for “${escapeHtml(libraryFilter)}”.` : 'No books in this filter yet.';
+        list.innerHTML = extractingBanner + `<div style="text-align:center; padding: 2rem 1rem; color: var(--muted);">${msg}</div>`;
         return;
       }
       list.innerHTML = extractingBanner + rows.map(({ item, idx }) => {
@@ -1551,16 +1735,19 @@
         const pos = Math.max(0, Number(item.readPosition) || 0);
         const total = Number(item.chunks) || 0;
         const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
+        const isExtracting = item.filename === activeExtractionFilename;
+        const isNew = Date.now() - new Date(item.createdAt).getTime() < 48 * 3600 * 1000;
         return `
         <div class="library-item">
           <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="openDetails(${idx})" aria-label="Details for ${escapeHtml(coverTitle)}">
             <span class="cover-genre">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>
             <span class="cover-title">${escapeHtml(coverTitle)}</span>
+            ${isExtracting ? `<span class="cover-ring" style="--pct:${Math.round(activeExtractionPercent)}"><span>Extracting ${Math.round(activeExtractionPercent)}%</span></span>` : ''}
           </button>
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
             ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
-            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${item.filename === activeExtractionFilename ? '<span class="genre-chip">Extracting…</span>' : ''}${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
+            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${isNew ? '<span class="genre-chip new-chip">NEW</span>' : ''}${isExtracting ? '<span class="genre-chip">Extracting…</span>' : ''}${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
             ${total ? `<div class="item-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Reading progress">
               <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
               <span>${pct}% · section ${pos} of ${total}</span>
@@ -2141,6 +2328,15 @@
     document.getElementById('find-prev').addEventListener('click', () => runFind(-1));
 
     // Home "Continue reading" card: the most recently read book with progress.
+    const shortTitle = (filename) => String(filename || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+    function minutesLeft(item) {
+      const total = Number(item.chunks) || 0;
+      const pos = Number(item.readPosition) || 0;
+      const words = item.text ? (item.text.match(/\S+/g) || []).length : total * 280;
+      const remaining = total ? Math.max(0, Math.round(words * (1 - pos / total))) : words;
+      return Math.max(1, Math.round(remaining / 220));
+    }
+
     function updateContinueCard() {
       const card = document.getElementById('continue-card');
       if (!card) return;
@@ -2151,10 +2347,44 @@
       const total = Number(item.chunks) || 0;
       const pos = Number(item.readPosition) || 0;
       const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
-      document.getElementById('continue-title').textContent = String(item.filename).replace(/\.[a-z0-9]{2,5}$/i, '');
-      document.getElementById('continue-meta').textContent = `${pct}% · section ${pos}${total ? ' of ' + total : ''}`;
+      const title = shortTitle(item.filename);
+      document.getElementById('continue-cover').style.setProperty('--h', coverHue(item.filename));
+      document.getElementById('continue-cover-title').textContent = title;
+      document.getElementById('continue-title').textContent = title;
+      document.getElementById('continue-author').textContent = item.author || 'Unknown author';
+      document.getElementById('continue-fill').style.width = pct + '%';
+      document.getElementById('continue-meta').textContent = total
+        ? `Section ${pos} of ${total} · ~${minutesLeft(item)} min left`
+        : `~${minutesLeft(item)} min`;
       card.dataset.filename = item.filename;
       card.style.display = '';
+    }
+
+    // Top-right ring: books in progress or finished out of the library.
+    function updateProgressRing() {
+      const items = libraryView.length ? libraryView : libraryCache;
+      const total = items.length;
+      const started = items.filter(i => (Number(i.readPosition) || 0) > 0).length;
+      const ratio = total ? Math.min(1, started / total) : 0;
+      const C = 2 * Math.PI * 15.5;
+      const fill = document.getElementById('ring-fill');
+      if (fill) { fill.style.strokeDasharray = String(C); fill.style.strokeDashoffset = String(C * (1 - ratio)); }
+      const label = document.getElementById('ring-label');
+      if (label) label.textContent = started + '/' + total;
+      const ring = document.getElementById('progress-ring');
+      if (ring) ring.setAttribute('aria-label', started + ' of ' + total + ' books in progress or finished');
+    }
+
+    // Live extraction card on Home (mirrors the running job).
+    function updateExtractingCard() {
+      const card = document.getElementById('extracting-card');
+      if (!card) return;
+      if (!activeExtractionFilename) { card.style.display = 'none'; return; }
+      const pct = Math.max(0, Math.min(100, Math.round(activeExtractionPercent)));
+      card.style.display = '';
+      document.getElementById('extracting-title').textContent = shortTitle(activeExtractionFilename);
+      document.getElementById('extracting-fill').style.width = pct + '%';
+      document.getElementById('extracting-meta').textContent = pct + '%';
     }
 
     // Open a saved book by filename (used by Continue and Recent).
@@ -2178,30 +2408,37 @@
       updateContinueCard();
       updateStorageUsage();
       renderSuggestions();
-      const list = document.getElementById('recent-list');
-      if (!list) return;
+      updateProgressRing();
+      updateExtractingCard();
+      const row = document.getElementById('recent-row');
+      if (!row) return;
       const recent = libraryCache
         .slice()
         .sort((a, b) => (b.lastReadAt || b.createdAt || 0) - (a.lastReadAt || a.createdAt || 0))
-        .slice(0, 5);
+        .slice(0, 8);
       if (!recent.length) {
-        list.innerHTML = '<p class="item-meta">Nothing saved yet — extract your first book.</p>';
+        row.innerHTML = '<p class="item-meta">Nothing saved yet — extract your first book.</p>';
         return;
       }
-      list.innerHTML = recent.map(i => {
+      row.innerHTML = recent.map(i => {
         const total = Number(i.chunks) || 0;
         const pos = Number(i.readPosition) || 0;
         const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
-        return `<button type="button" class="recent-item" data-filename="${escapeHtml(i.filename)}">
-          <span class="recent-title">${escapeHtml(String(i.filename).replace(/\.[a-z0-9]{2,5}$/i, ''))}</span>
-          <span class="recent-meta">${total ? pct + '% · ' + pos + '/' + total : 'Not started'}</span>
+        return `<button type="button" class="recent-book" data-filename="${escapeHtml(i.filename)}">
+          <span class="mini-cover" style="--h:${coverHue(i.filename)}">${escapeHtml(shortTitle(i.filename))}</span>
+          <span class="mini-caption">${total ? pct + '% read · ~' + minutesLeft(i) + ' min' : 'Not started'}</span>
         </button>`;
       }).join('');
     }
 
-    document.getElementById('recent-list').addEventListener('click', (e) => {
+    document.getElementById('recent-row').addEventListener('click', (e) => {
       const btn = e.target.closest ? e.target.closest('[data-filename]') : null;
       if (btn) openByFilename(btn.dataset.filename);
+    });
+
+    document.getElementById('recent-more').addEventListener('click', () => {
+      const libBtn = document.querySelector('.nav-item[data-target="view-library"]');
+      if (libBtn) libBtn.click();
     });
 
     // ---- For you: AI recommendations (online, cached per library) ----
@@ -2410,7 +2647,9 @@
     // the queue).
     function finishCancelled() {
       activeExtractionFilename = '';
+      activeExtractionPercent = 0;
       releaseWakeLock();
+      updateExtractingCard();
       clearRunState();
       submitBtn.disabled = false;
       submitBtn.textContent = 'Extract Knowledge';
@@ -2423,8 +2662,7 @@
     }
 
     // Human-readable label for the detected genre (extraction + library).
-    function genreLabel(genre, subtype) {
-      const g = String(genre || '').toLowerCase();
+    function genreLabel(genre, subtype) {      const g = String(genre || '').toLowerCase();
       if (g === 'manga') return 'Manga';
       if (g === 'fiction') return 'Fiction';
       if (g === 'non-fiction') {
@@ -2435,6 +2673,19 @@
       }
       return genre ? String(genre) : 'Book';
     }
+
+    // Extraction step checklist (Extract tab): read -> genre -> vital ideas -> distil.
+    const STEP_NAMES = ['read', 'genre', 'vital', 'distil'];
+    function setStep(name, state, detail = '') {
+      const li = document.querySelector('#step-list li[data-step="' + name + '"]');
+      if (!li) return;
+      li.dataset.state = state;
+      const icon = li.querySelector('.step-icon');
+      if (icon) icon.textContent = state === 'done' ? '✓' : (state === 'pending' ? '○' : '');
+      const d = li.querySelector('.step-detail');
+      if (d) d.textContent = detail;
+    }
+    function resetSteps() { STEP_NAMES.forEach(s => setStep(s, 'pending')); }
 
     // Files submitted while another extraction is running wait in this
     // queue and run one after another.
@@ -2524,6 +2775,8 @@
 
     async function runExtraction(file, resume = null) {
       extractionCancelled = false;
+      resetSteps();
+      setStep('read', 'active');
       const ac = new AbortController();
       extractionAbort = ac;
       cancelBtn.style.display = 'inline-block';
@@ -2579,8 +2832,13 @@
           await saveRunState({ id: RUN_ID, filename: name, base, total, genre, subtype, author, bookWords, parts, nextIdx: 0, updatedAt: Date.now() });
         }
         activeExtractionFilename = name;
+        activeExtractionPercent = 0;
         lastResultFilename = name;
         acquireWakeLock();
+        updateExtractingCard();
+        setStep('read', 'done');
+        setStep('genre', 'done');
+        setStep('vital', 'active', 'Section ' + (startIdx + 1) + ' of ' + total);
         if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
         if (genreLabelEl) {
           genreLabelEl.textContent = genreLabel(genre, subtype);
@@ -2600,6 +2858,9 @@
           if (isCancelled()) break;
           const p = Math.round(10 + (idx / total) * 85);
           progressBar.style.width = p + '%';
+          activeExtractionPercent = p;
+          updateExtractingCard();
+          setStep('vital', 'active', 'Section ' + (idx + 1) + ' of ' + total);
           const elapsed = Date.now() - runStartedAt;
           const doneSoFar = idx - startIdx;
           const eta = doneSoFar > 0 ? Math.round((elapsed / doneSoFar) * (total - idx) / 1000) : null;
@@ -2695,12 +2956,16 @@
         }
         if (curGroup) cullGroups.push(curGroup);
 
+        setStep('vital', 'done');
         if (cullGroups.length) {
           const culledParts = [];
           let priorThemes = '';
           for (let g = 0; g < cullGroups.length; g++) {
             if (isCancelled()) break;
             progressBar.style.width = Math.round(85 + (g / cullGroups.length) * 15) + '%';
+            activeExtractionPercent = Math.round(85 + (g / cullGroups.length) * 15);
+            updateExtractingCard();
+            setStep('distil', 'active', 'Pass ' + (g + 1) + ' of ' + cullGroups.length);
             statusText.textContent = `Culling pass ${g + 1} of ${cullGroups.length}…`;
             let best = '';
             for (let attempt = 0; attempt < 2; attempt++) {
@@ -2762,8 +3027,10 @@
         statusText.textContent = bookWords
           ? `Extraction complete — ${finalWords.toLocaleString()} words (~${Math.round((finalWords / bookWords) * 1000) / 10}% of book).`
           : 'Extraction complete!';
+        STEP_NAMES.forEach(s => setStep(s, 'done'));
         activeExtractionFilename = '';
         releaseWakeLock();
+        updateExtractingCard();
         if (document.getElementById('view-library').classList.contains('active')) paintLibrary();
         submitBtn.disabled = false;
         submitBtn.textContent = 'Extract Knowledge';
@@ -2774,7 +3041,9 @@
 
       } catch (err) {
         activeExtractionFilename = '';
+        activeExtractionPercent = 0;
         releaseWakeLock();
+        updateExtractingCard();
         if (isCancelled()) {
           finishCancelled();
           return;
