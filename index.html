@@ -237,10 +237,9 @@
     }
     .nav-search:active { transform: scale(0.94); }
     .nav-search svg { width: 20px; height: 20px; }
-    /* Hide the floating nav while the on-screen keyboard is open so it
-       never sits over an input (Brief chat box, search, auth fields). */
-    nav { transition: opacity 0.18s ease, transform 0.18s ease; }
-    body.keyboard-open nav { opacity: 0; transform: translateY(16px); pointer-events: none; }
+    /* Brief page: nav flush with the bottom so it never overlaps the
+       sticky chat box (which clears --nav-height + 16px). */
+    body.on-brief nav { bottom: var(--safe-area-bottom); }
     /* Reusable glassmorphic surface: see-through white tint, real
        backdrop blur, hairline translucent border, inner highlight and
        restrained depth. Solid fallback when backdrop-filter is missing. */
@@ -646,19 +645,7 @@
     .rec-title { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rec-meta { font-size: 0.75rem; color: var(--muted); }
     .bubble-copy { display: block; margin-top: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.7rem; padding: 0; cursor: pointer; }
-    .brief-input-row {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      /* Sticky just above the floating nav: the chat scrolls behind it,
-         but the input itself is never covered. */
-      position: sticky;
-      bottom: calc(86px + var(--safe-area-bottom));
-      z-index: 50;
-      padding: 10px 0;
-      margin-bottom: 1.5rem;
-      background: linear-gradient(to top, var(--bg) 78%, transparent);
-    }
+    .brief-input-row { display: flex; gap: 8px; align-items: center; margin-bottom: 1.5rem; }
 
     .brief-input-row { flex-wrap: wrap; }
     .brief-input-row .auth-input { min-width: 0; }
@@ -2039,6 +2026,7 @@
         else n.removeAttribute('aria-current');
       });
       views.forEach(v => v.classList.toggle('active', v.id === target));
+      document.body.classList.toggle('on-brief', target === 'view-brief');
       document.getElementById('page-title').textContent = PAGE_TITLES[target];
       haptic();
       if (target === 'view-library') renderLibrary();
@@ -2127,13 +2115,6 @@
     // Date eyebrow, e.g. "SUNDAY 20 DECEMBER".
     document.getElementById('today-label').textContent =
       new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
-
-    // Hide the bottom nav while an input is focused (keyboard open) so it
-    // never covers the chat box or search field.
-    document.addEventListener('focusin', (e) => {
-      if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) document.body.classList.add('keyboard-open');
-    });
-    document.addEventListener('focusout', () => document.body.classList.remove('keyboard-open'));
     // File selection UI feedback
     const fileInput = document.getElementById('file');
     const fileLabel = document.getElementById('file-label');
