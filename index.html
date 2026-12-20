@@ -1527,7 +1527,9 @@
     function paintLibrary() {
       const list = document.getElementById('library-list');
       if (!libraryView.length) {
-        list.innerHTML = '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>';
+        list.innerHTML = libraryFetchDone
+          ? '<div style="text-align:center; padding: 3rem 1rem; color: var(--muted);">Your library is empty.</div>'
+          : '<div class="loading"><span class="spinner"></span>Syncing library…</div>';
         return;
       }
       const extractingBanner = activeExtractionFilename
@@ -1586,16 +1588,43 @@
     // Incremented per render; a slow server response from an older render
     // is discarded instead of overwriting a newer list.
     let libraryRenderSeq = 0;
+    // True once the first server fetch has settled: until then the empty
+    // state is not shown (the list is "syncing", not empty).
+    let libraryFetchDone = false;
+
+    // Last merged library metadata (no text), painted instantly on boot
+    // while the server copy refreshes in the background.
+    const LIB_CACHE_KEY = 'pareto-library-cache-v1';
+    function loadLibraryCache() {
+      try {
+        const c = JSON.parse(localStorage.getItem(LIB_CACHE_KEY));
+        return c && Array.isArray(c.items) ? c.items : [];
+      } catch (e) { return []; }
+    }
+    function saveLibraryCache() {
+      try {
+        const items = libraryView.slice(0, 30).map(i => ({
+          filename: i.filename, author: i.author, genre: i.genre, subtype: i.subtype,
+          createdAt: i.createdAt, source: i.source, readPosition: i.readPosition, chunks: i.chunks
+        }));
+        localStorage.setItem(LIB_CACHE_KEY, JSON.stringify({ at: Date.now(), items }));
+      } catch (e) {}
+    }
 
     async function renderLibrary() {
       const list = document.getElementById('library-list');
       const seq = ++libraryRenderSeq;
       const local = loadLibrary();
 
-      // Immediate paint from what we already have (cache or device copy).
-      // Only the very first render shows the loading placeholder.
-      if (!libraryView.length && local.length) {
-        libraryView = local.map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }));
+      // Immediate paint from what we already have: this device's library,
+      // else the last server list cached locally. Only the very first
+      // render ever shows a placeholder.
+      if (!libraryView.length) {
+        if (local.length) {
+          libraryView = local.map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }));
+        } else {
+          libraryView = loadLibraryCache();
+        }
       }
       if (libraryView.length || list.dataset.painted) {
         paintLibrary();
@@ -1613,6 +1642,8 @@
         if (refreshed) server = refreshed;
       }
       if (seq !== libraryRenderSeq) return; // superseded by a newer render
+      // Only claim "empty" once a fetch actually settled (or nobody is signed in).
+      libraryFetchDone = (server !== null) || !currentUser;
       const serverFiles = new Set((server || []).map(i => i.filename));
       libraryView = [
         ...(server || []).map(i => ({ filename: i.filename, author: i.author, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
@@ -1620,6 +1651,7 @@
       ];
       list.dataset.painted = '1';
       paintLibrary();
+      saveLibraryCache();
       updateStorageUsage();
     }
 
@@ -1660,7 +1692,9 @@
       currentReaderFilename = item.filename;
       sectionScroll.clear();
       try {
-        let text = item.text;
+        // Cached library entries carry no text: fall back to this device's
+        // copy first, then the server.
+        let text = item.text || (item.source !== 'server' ? (loadLibrary().find(i => i.filename === item.filename) || {}).text : '');
         let displayGenre = item.genre;
         let displaySubtype = item.subtype;
         if (item.source === 'server' || !text) {
@@ -1850,6 +1884,29 @@
       }
       flush();
       if (!parts.length) parts.push({ title: 'Extraction', body: '' });
+      // Older saved extractions (and pre-fix culled output) have no
+      // headings: paginate by ~1200-word pages at paragraph boundaries so
+      // long books never collapse into one infinite scroll page.
+      if (parts.length === 1) {
+        const words = (parts[0].body.match(/\S+/g) || []).length;
+        if (words > 1500) {
+          const pages = [];
+          let cur = [];
+          let curWords = 0;
+          for (const para of parts[0].body.split(/\n{2,}/)) {
+            const pw = (para.match(/\S+/g) || []).length;
+            if (curWords && curWords + pw > 1200) {
+              pages.push(cur.join('\n\n'));
+              cur = [];
+              curWords = 0;
+            }
+            cur.push(para);
+            curWords += pw;
+          }
+          if (cur.length) pages.push(cur.join('\n\n'));
+          return pages.map((body, i) => ({ title: 'Page ' + (i + 1) + ' of ' + pages.length, body }));
+        }
+      }
       return parts;
     }
 
@@ -2659,7 +2716,9 @@
               }
             }
             if (best) {
-              culledParts.push(best);
+              // Keep a section heading per culled group: without it the
+              // reader collapses the whole book into one endless page.
+              culledParts.push('### Part ' + (culledParts.length + 1) + '\n\n' + best);
               priorThemes = (priorThemes + '\n' + best).slice(-3000);
             }
             const culledText = culledParts.join('\n\n');
