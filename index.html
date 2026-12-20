@@ -1588,6 +1588,27 @@
       gap: 8px;
       margin-bottom: 16px;
     }
+    /* Context is secondary on the Brief tab: collapsed behind one row so the
+       conversation gets the space. */
+    .brief-cards[hidden] { display: none; }
+    .brief-context-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      margin: 0 0 10px;
+      padding: 9px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .brief-context-summary { flex: 1; min-width: 0; text-align: left; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brief-context-chevron { flex: none; transition: transform 0.2s var(--ease); }
+    .brief-context-toggle[aria-expanded="true"] .brief-context-chevron { transform: rotate(180deg); }
     .brief-card {
       min-height: 82px;
       padding: 12px 13px;
@@ -1612,7 +1633,7 @@
       position: relative;
       display: flex;
       gap: 12px;
-      margin: 0 -2px 14px;
+      margin: 0 -2px 10px;
       padding: 14px 12px;
       border: 1px solid rgba(255, 255, 255, 0.085);
       border-radius: 20px;
@@ -1884,14 +1905,18 @@
 
     <!-- Brief View (AI inside the tool) -->
     <section id="view-brief" class="view">
-      <div class="brief-intro">
+      <div class="brief-intro" id="brief-intro">
         <img class="brief-orb" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idGl0bGUgZGVzYyI+CiAgPHRpdGxlIGlkPSJ0aXRsZSI+UGFyZXRvIEJyaWVmIHJvYm90PC90aXRsZT4KICA8ZGVzYyBpZD0iZGVzYyI+QSBibGFjay1hbmQtd2hpdGUgcm9ib3QgaWNvbiBmb3IgdGhlIEJyaWVmIHJlYWRpbmcgY29tcGFuaW9uLjwvZGVzYz4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcng9IjExNiIgZmlsbD0iIzAwMCIvPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDY0IDY0KSBzY2FsZSgxNikiIGZpbGw9IiNmZmYiPgogICAgPCEtLSBTYW1lIHJvYm90IHNpbGhvdWV0dGUgdXNlZCBieSB0aGUgQnJpZWYgYm90dG9tLW5hdmlnYXRpb24gaWNvbi4gLS0+CiAgICA8cGF0aCBkPSJNMTIgMi4yYTEuMiAxLjIgMCAwIDEgMS4yIDEuMnYxLjJoMy43QTQgNCAwIDAgMSAyMSA4LjZ2Ni43YTQgNCAwIDAgMS00IDRIN2E0IDQgMCAwIDEtNC00VjguNmE0IDQgMCAwIDEgNC00aDMuN1YzLjRBMS4yIDEuMiAwIDAgMSAxMiAyLjJ6Ii8+CiAgPC9nPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDY0IDY0KSBzY2FsZSgxNikiIGZpbGw9IiMwMDAiPgogICAgPGNpcmNsZSBjeD0iOC41IiBjeT0iMTIuMyIgcj0iMS41Ii8+CiAgICA8Y2lyY2xlIGN4PSIxNS41IiBjeT0iMTIuMyIgcj0iMS41Ii8+CiAgICA8cGF0aCBkPSJNOSAxNi4yaDZ2MS4ySDl6IiByeD0iLjYiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="" aria-hidden="true">
         <div>
           <p class="eyebrow">Your reading companion</p>
           <p class="brief-intro-copy">Ask Brief about your shelf, your progress, or what to learn next.</p>
         </div>
       </div>
-      <div class="brief-cards">
+      <button type="button" class="brief-context-toggle" id="brief-context-toggle" aria-expanded="false" aria-controls="brief-cards">
+        <span class="brief-context-summary" id="brief-context-summary">Context</span>
+        <span class="brief-context-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="brief-cards" id="brief-cards" hidden>
         <div class="brief-card">
           <p class="stat-eyebrow">Recently read</p>
           <div class="brief-list" id="brief-recent"></div>
@@ -3953,9 +3978,19 @@
       fill('brief-recent', recent.map(briefRow), 'Nothing read yet.');
       fill('brief-most', most.map(briefRow), 'No progress yet.');
       fill('brief-similar', similar.map(similarBriefRow), items.length < 2 ? 'Extract another book to find a match.' : 'No close matches in your library yet.');
+      const summary = document.getElementById('brief-context-summary');
+      if (summary) summary.textContent = `${recent.length} recent · ${most.length} in progress · ${similar.length} similar`;
       renderBriefPinned();
       renderBriefChat();
     }
+
+    document.getElementById('brief-context-toggle').addEventListener('click', () => {
+      const cards = document.getElementById('brief-cards');
+      const btn = document.getElementById('brief-context-toggle');
+      const opening = cards.hidden;
+      cards.hidden = !opening;
+      btn.setAttribute('aria-expanded', String(opening));
+    });
 
     const ACTION_LABELS = {
       open: (a) => 'Open ' + a.filename,
@@ -4008,7 +4043,12 @@
             return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${copy}${extra}</div>`;
           }).join('')
         : '<div class="bubble ai">Hey, I\'m Brief. Ask me about your library, what to read or extract next, or for books similar to any title. You can attach photos too.</div>';
+      // Once the conversation starts, the welcome card gives its space to chat.
+      const intro = document.getElementById('brief-intro');
+      if (intro) intro.style.display = briefMessages.length ? 'none' : '';
       renderBriefChips();
+      // Keep the newest message in view inside the chat area.
+      chat.scrollTop = chat.scrollHeight;
     }
 
     // Reveal a reply progressively (the API itself is buffered).
