@@ -574,6 +574,29 @@
     }
     .find-row input:focus { outline: none; border-color: var(--tint); }
     .find-count { min-width: 2.6rem; text-align: center; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    /* Reader side panels: contents + text settings */
+    .reader-panel { padding: 10px 20px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .reader-panel[hidden] { display: none; }
+    .toc-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+    .toc-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 40vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .toc-list button {
+      width: 100%;
+      padding: 10px 4px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.9rem;
+      text-align: left;
+      cursor: pointer;
+    }
+    .toc-list button.current { color: var(--tint-text); font-weight: 600; }
+    .font-panel { display: flex; gap: 8px; }
+    .reader-nav-mid { display: flex; align-items: center; gap: 6px; }
+    .section-jump { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.8125rem; font-variant-numeric: tabular-nums; cursor: pointer; padding: 6px 4px; }
+    .bookmark-btn { border: 0; background: transparent; color: var(--muted); font-size: 1.05rem; line-height: 1; padding: 6px; cursor: pointer; }
+    .bookmark-btn.on { color: var(--tint-text); }
     mark.find-hit { background: rgba(10, 132, 255, 0.35); color: inherit; border-radius: 3px; }
     /* Pull-to-refresh indicator (Library) */
     #pull-indicator {
@@ -1174,18 +1197,28 @@
   <!-- Reader Modal -->
   <div class="modal" id="reader-modal">
     <div class="modal-header">
-      <h3 id="modal-title" style="margin:0; font-size: 1.1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width: 70%;">Title</h3>
+      <h3 id="modal-title" style="margin:0; font-size: 1.1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">Title</h3>
       <div class="reader-tools">
+        <button type="button" class="font-btn" id="toc-toggle" aria-label="Contents">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+        </button>
         <button type="button" class="font-btn" id="find-toggle" aria-label="Find in book">
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
         </button>
-        <button type="button" class="font-btn" id="font-minus" aria-label="Smaller text">A−</button>
-        <button type="button" class="font-btn" id="font-plus" aria-label="Larger text">A+</button>
-        <button type="button" class="font-btn" id="line-height-btn" aria-label="Line spacing">
-          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h10"/><path d="M1.5 6v1.5M1.5 9.5V11" opacity="0.55"/></svg>
-        </button>
+        <button type="button" class="font-btn" id="font-toggle" aria-label="Text settings">Aa</button>
         <button class="close-modal" id="close-modal" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
       </div>
+    </div>
+    <div class="reader-panel" id="toc-panel" hidden>
+      <div class="toc-head"><span>Contents</span><span id="toc-count"></span></div>
+      <ol class="toc-list" id="toc-list"></ol>
+    </div>
+    <div class="reader-panel font-panel" id="font-panel" hidden>
+      <button type="button" class="font-btn" id="font-minus" aria-label="Smaller text">A−</button>
+      <button type="button" class="font-btn" id="font-plus" aria-label="Larger text">A+</button>
+      <button type="button" class="font-btn" id="line-height-btn" aria-label="Line spacing">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h10"/><path d="M1.5 6v1.5M1.5 9.5V11" opacity="0.55"/></svg>
+      </button>
     </div>
     <div class="find-row" id="find-row" hidden>
       <input id="find-input" type="search" placeholder="Find in book" autocomplete="off">
@@ -1769,6 +1802,7 @@
         return true;
       };
       // Keep the real index so onclick handlers still address libraryView.
+      const offlineFiles = new Set(loadLibrary().map(i => i.filename));
       const rows = libraryView.map((item, idx) => ({ item, idx })).filter(matches);
       if (!rows.length) {
         const msg = libraryFilter ? `No matches for “${escapeHtml(libraryFilter)}”.` : 'No books in this filter yet.';
@@ -1794,7 +1828,7 @@
           <div class="item-info">
             <h4>${escapeHtml(item.filename)}</h4>
             ${sub ? `<div class="item-sub">${escapeHtml(sub)}</div>` : ''}
-            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${isNew ? '<span class="genre-chip new-chip">NEW</span>' : ''}${isExtracting ? '<span class="genre-chip">Extracting…</span>' : ''}${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
+            <div class="item-meta"><span class="genre-chip">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>${isNew ? '<span class="genre-chip new-chip">NEW</span>' : ''}${isExtracting ? '<span class="genre-chip">Extracting…</span>' : ''}${item.source === 'server' && offlineFiles.has(item.filename) ? '<span class="genre-chip">Offline</span>' : ''}${new Date(item.createdAt).toLocaleDateString()} · ${item.source === 'server' ? 'Synced' : 'On this device'}</div>
             ${total ? `<div class="item-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Reading progress">
               <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
               <span>${pct}% · section ${pos} of ${total}</span>
@@ -1940,11 +1974,24 @@
           displaySubtype = data.item.subtype || displaySubtype;
         }
         currentReaderText = text;
-        // Resume where the reader left off (tracked by section index).
+        // Resume where the reader left off (section + scroll inside it).
         const savedPos = Number(item.readPosition) || 0;
+        const localCopy = loadLibrary().find(i => i.filename === item.filename);
+        currentReaderBookmarks = new Set(
+          localCopy && Array.isArray(localCopy.bookmarks) ? localCopy.bookmarks
+            : (Array.isArray(item.bookmarks) ? item.bookmarks : [])
+        );
         modalContent.dataset.section = String(savedPos);
         modalContent.dataset.follow = '0';
+        sectionScroll.clear();
+        const savedRatio = localCopy && localCopy.scroll && Number(localCopy.scroll.s) === savedPos
+          ? Number(localCopy.scroll.r) || 0 : 0;
+        if (savedRatio) sectionScroll.set(savedPos, savedRatio);
         renderReader(modalContent, text);
+        const bodyEl = modal.querySelector('.modal-body');
+        if (bodyEl && savedRatio) {
+          requestAnimationFrame(() => { bodyEl.scrollTop = savedRatio * Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight); });
+        }
         if (displayGenre) {
           const chip = document.createElement('span');
           chip.className = 'genre-chip';
@@ -1969,6 +2016,7 @@
       document.body.style.overflow = 'hidden';
       modalContent.dataset.libraryIdx = String(idx);
       currentReaderFilename = item.filename;
+      modalContent._rawText = ''; // details aren't a reader session
       try {
         let text = item.text || '';
         let author = item.author || '';
@@ -1991,6 +2039,9 @@
         const words = countWords(text);
         const pct = chunks ? Math.min(100, Math.round((pos / chunks) * 100)) : 0;
         const excerpt = String(text).replace(/^###.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        const localCopy = loadLibrary().find(i => i.filename === item.filename);
+        const bookmarkCount = localCopy && Array.isArray(localCopy.bookmarks) ? localCopy.bookmarks.length : 0;
+        const isOffline = !!localCopy;
         modalContent.innerHTML = `
           <div class="detail-card">
             <div class="detail-cover" style="--h:${coverHue(item.filename)}"><span>${escapeHtml(title)}</span></div>
@@ -2000,7 +2051,8 @@
               <div><span>Words</span><span>${words.toLocaleString()}</span></div>
               ${chunks ? `<div><span>Sections</span><span>${chunks}</span></div>
               <div><span>Progress</span><span>${pct}% · section ${pos} of ${chunks}</span></div>` : ''}
-              <div><span>Saved</span><span>${item.source === 'server' ? 'Synced to account' : 'On this device'}</span></div>
+              ${bookmarkCount ? `<div><span>Bookmarks</span><span>${bookmarkCount} section(s)</span></div>` : ''}
+              <div><span>Saved</span><span>${item.source === 'server' ? 'Synced to account' : 'On this device'}${isOffline ? ' · offline' : ''}</span></div>
               <div><span>Added</span><span>${new Date(item.createdAt).toLocaleDateString()}</span></div>
             </div>
             ${excerpt ? `<p class="detail-excerpt">“${escapeHtml(excerpt)}…”</p>` : ''}
@@ -2008,13 +2060,33 @@
               <button type="button" class="btn-outline btn-accent" onclick="closeReaderModal(); openReader(${idx})">Read</button>
               <button type="button" class="btn-outline" onclick="closeReaderModal(); deleteItem(${idx})">Delete</button>
             </div>
+            ${item.source === 'server' && !isOffline ? '<button type="button" class="btn-outline" id="offline-btn" style="width:100%; margin-top:8px;">Save for offline</button>' : ''}
           </div>`;
+        const offBtn = document.getElementById('offline-btn');
+        if (offBtn) offBtn.addEventListener('click', () => {
+          saveToLibrary({
+            filename: item.filename, text, author, genre, subtype,
+            chunks, readPosition: pos,
+            createdAt: Date.now(), userId: currentUser ? currentUser.id : null
+          });
+          offBtn.textContent = 'Saved ✓';
+          offBtn.disabled = true;
+          renderLibrary();
+        });
       } catch (e) {
         modalContent.innerHTML = '<p>' + escapeHtml(e.message) + '</p>';
       }
     };
 
     window.closeReaderModal = function() {
+      // Remember where the reader was inside the current section.
+      if (currentReaderFilename && modalContent._rawText) {
+        const bodyEl = modal.querySelector('.modal-body');
+        const idx = parseInt(modalContent.dataset.section || '0', 10) || 0;
+        const r = scrollRatio(bodyEl);
+        const existing = loadLibrary().find(i => i.filename === currentReaderFilename);
+        if (existing) saveToLibrary({ ...existing, scroll: { s: idx, r } });
+      }
       modal.classList.remove('active');
       document.body.style.overflow = '';
       const fr = document.getElementById('find-row');
@@ -2152,10 +2224,16 @@
       if (follow || idx >= sections.length) idx = Math.max(0, sections.length - 1);
       el.dataset.section = idx;
       const s = sections[idx] || { title: 'Extraction', body: '' };
-      const nav = sections.length > 1
-        ? `<div class="reader-nav"><button type="button" class="btn-outline" data-nav="-1" ${idx === 0 ? 'disabled' : ''}>← Prev</button><span>Section ${idx + 1} / ${sections.length}</span><button type="button" class="btn-outline" data-nav="1" ${idx === sections.length - 1 ? 'disabled' : ''}>Next →</button></div>`
+      const isModal = el.id === 'modal-content';
+      const bookmarked = isModal && currentReaderBookmarks.has(idx);
+      const mid = isModal
+        ? `<span class="reader-nav-mid"><button type="button" class="section-jump" data-toc-open>Section ${idx + 1} / ${sections.length} ▾</button><button type="button" class="bookmark-btn${bookmarked ? ' on' : ''}" data-bookmark aria-label="${bookmarked ? 'Remove bookmark' : 'Bookmark this section'}">${bookmarked ? '★' : '☆'}</button></span>`
+        : `<span>Section ${idx + 1} / ${sections.length}</span>`;
+      const nav = sections.length > 1 || isModal
+        ? `<div class="reader-nav"><button type="button" class="btn-outline" data-nav="-1" ${idx === 0 ? 'disabled' : ''}>← Prev</button>${mid}<button type="button" class="btn-outline" data-nav="1" ${idx === sections.length - 1 ? 'disabled' : ''}>Next →</button></div>`
         : '';
       el.innerHTML = nav + `<h3>${escapeHtml(s.title)}</h3>` + formatContent(s.body);
+      if (isModal) renderToc(sections, idx);
     }
 
     // Pull-to-refresh on the Library tab (only when scrolled to the top).
@@ -2188,6 +2266,7 @@
     // swipes. Remembers scroll position per section and persists the
     // reading position (plus last-read time for the Continue card).
     const sectionScroll = new Map();
+    const scrollRatio = (el) => el && el.scrollHeight > el.clientHeight ? el.scrollTop / (el.scrollHeight - el.clientHeight) : 0;
 
     async function navigateSection(el, delta, opts = {}) {
       if (!el || typeof el._rawText !== 'string') return;
@@ -2196,7 +2275,7 @@
       const idx = Math.max(0, Math.min(sections.length - 1, oldIdx + delta));
       if (idx === oldIdx) return;
       const body = el.closest('.modal') ? el.closest('.modal').querySelector('.modal-body') : null;
-      if (body) sectionScroll.set(oldIdx, body.scrollTop);
+      if (body) sectionScroll.set(oldIdx, scrollRatio(body));
       el.dataset.section = idx;
       el.dataset.follow = '0';
       haptic();
@@ -2228,7 +2307,60 @@
         }
       }
       renderReader(el, el._rawText);
-      if (body) requestAnimationFrame(() => { body.scrollTop = sectionScroll.get(idx) || 0; });
+      if (body) requestAnimationFrame(() => { body.scrollTop = (sectionScroll.get(idx) || 0) * Math.max(0, body.scrollHeight - body.clientHeight); });
+    }
+
+    // ---- Contents drawer + bookmarks ----
+    let currentReaderBookmarks = new Set();
+    const tocPanel = document.getElementById('toc-panel');
+    const fontPanel = document.getElementById('font-panel');
+
+    function renderToc(sections, idx) {
+      const list = document.getElementById('toc-list');
+      const count = document.getElementById('toc-count');
+      if (!list) return;
+      if (count) count.textContent = (idx + 1) + ' of ' + sections.length;
+      list.innerHTML = sections.map((s, i) =>
+        `<li><button type="button" data-toc="${i}" class="${i === idx ? 'current' : ''}">${escapeHtml(s.title)}${currentReaderBookmarks.has(i) ? ' ★' : ''}</button></li>`
+      ).join('');
+    }
+
+    document.getElementById('toc-toggle').addEventListener('click', () => {
+      tocPanel.hidden = !tocPanel.hidden;
+      if (!tocPanel.hidden) fontPanel.hidden = true;
+    });
+    document.getElementById('font-toggle').addEventListener('click', () => {
+      fontPanel.hidden = !fontPanel.hidden;
+      if (!fontPanel.hidden) tocPanel.hidden = true;
+    });
+    document.getElementById('toc-list').addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('[data-toc]') : null;
+      if (!btn) return;
+      const target = Number(btn.dataset.toc);
+      const cur = parseInt(modalContent.dataset.section || '0', 10) || 0;
+      tocPanel.hidden = true;
+      navigateSection(modalContent, target - cur);
+    });
+    // Section counter opens Contents; the star toggles a bookmark.
+    modalContent.addEventListener('click', (e) => {
+      if (!e.target.closest) return;
+      if (e.target.closest('[data-toc-open]')) { tocPanel.hidden = false; fontPanel.hidden = true; return; }
+      const bm = e.target.closest('[data-bookmark]');
+      if (!bm) return;
+      const idx = parseInt(modalContent.dataset.section || '0', 10) || 0;
+      if (currentReaderBookmarks.has(idx)) currentReaderBookmarks.delete(idx);
+      else currentReaderBookmarks.add(idx);
+      haptic();
+      persistBookmarks();
+      renderReader(modalContent, modalContent._rawText);
+    });
+
+    // Bookmarks live on the device copy of the book.
+    function persistBookmarks() {
+      if (!currentReaderFilename) return;
+      const existing = loadLibrary().find(i => i.filename === currentReaderFilename);
+      if (!existing) return;
+      saveToLibrary({ ...existing, bookmarks: [...currentReaderBookmarks] });
     }
 
     if (typeof document !== 'undefined') document.addEventListener('click', async (e) => {
