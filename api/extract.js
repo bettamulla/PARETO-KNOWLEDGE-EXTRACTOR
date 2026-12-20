@@ -966,9 +966,33 @@ If asked about anything outside that scope, say in one sentence that you only he
 Be brief: 1-4 short sentences, plain text, no headings.
 Library: ${desc}
 Recently read: ${byRecent}
-Read the most: ${byMost}`;
-        const reply = await callNvidia(briefSystem, message, "brief chat", 30000, 500, true);
-        send(res, 200, { brief: true, reply });
+Read the most: ${byMost}
+
+ACTIONS: if (and only if) the user asks you to do something in the app, end your reply with exactly one line:
+ACTION: {"type":"open","filename":"..."} | {"type":"filter","status":"all|extracting|progress|finished"} | {"type":"tab","target":"library|home|extract|brief"} | {"type":"suggest"}
+Never invent filenames: only use titles from the Library above. Otherwise omit the ACTION line entirely.`;
+        const rawReply = await callNvidia(briefSystem, message, "brief chat", 30000, 500, true);
+        let reply = rawReply;
+        let action = null;
+        const actionMatch = rawReply.match(/ACTION:\s*(\{[\s\S]*?\})\s*$/);
+        if (actionMatch) {
+          reply = rawReply.slice(0, actionMatch.index).trim();
+          try {
+            const a = JSON.parse(actionMatch[1]);
+            const known = new Set(books.map((b) => b.title.toLowerCase()));
+            if (a.type === "open" && known.has(String(a.filename || "").toLowerCase())) {
+              const book = books.find((b) => b.title.toLowerCase() === String(a.filename).toLowerCase());
+              action = { type: "open", filename: book.title };
+            } else if (a.type === "filter" && ["all", "extracting", "progress", "finished"].includes(a.status)) {
+              action = { type: "filter", status: a.status };
+            } else if (a.type === "tab" && ["library", "home", "extract", "brief"].includes(a.target)) {
+              action = { type: "tab", target: a.target };
+            } else if (a.type === "suggest") {
+              action = { type: "suggest" };
+            }
+          } catch (e) { action = null; }
+        }
+        send(res, 200, { brief: true, reply, action });
         return;
       }
       // Not a suggestion request: hand the parsed body to the upload path.

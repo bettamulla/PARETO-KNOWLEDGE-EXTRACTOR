@@ -519,6 +519,12 @@
     .bubble.user { align-self: flex-end; background: var(--tint); color: #fff; border-bottom-right-radius: 6px; }
     .bubble.ai { align-self: flex-start; background: var(--surface); color: var(--fg); border-bottom-left-radius: 6px; }
     .bubble.typing { color: var(--muted); }
+    .action-chip { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 0.8125rem; }
+    .action-chip span { flex: 1; min-width: 0; color: var(--muted); }
+    .action-chip button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(120, 120, 128, 0.24); color: var(--fg); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+    .action-chip button.allow { background: var(--tint); color: #fff; }
+    .prompt-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 10px; padding-bottom: 4px; touch-action: pan-x; }
+    .prompt-chips[hidden] { display: none; }
     .brief-input-row { display: flex; gap: 8px; align-items: center; margin-bottom: 1.5rem; }
     .brief-input-row .auth-input { margin-bottom: 0; flex: 1; }
     .brief-send { width: 44px; height: 44px; }
@@ -1170,6 +1176,12 @@
         </div>
       </div>
       <div class="brief-chat" id="brief-chat"></div>
+      <div class="prompt-chips" id="prompt-chips">
+        <button type="button" class="chip">What should I read next?</button>
+        <button type="button" class="chip">Summarise what I've read</button>
+        <button type="button" class="chip">How does extraction work?</button>
+        <button type="button" class="chip">Find something similar</button>
+      </div>
       <form class="brief-input-row" id="brief-form">
         <input class="auth-input" id="brief-input" placeholder="Ask Brief…" autocomplete="off" enterkeyhint="send">
         <button class="nav-search brief-send" type="submit" aria-label="Send">
@@ -2622,7 +2634,22 @@
 
     // ---- Brief: the AI that lives inside the tool ----
     // Scoped server-side: it only helps with this app and your library.
-    const briefMessages = []; // { role: 'user' | 'ai', text, typing? }
+    const briefMessages = []; // { role: 'user' | 'ai', text, typing?, action?, fresh? }
+    const BRIEF_KEY = 'pareto-brief-chat-v1';
+
+    function saveBriefChat() {
+      try {
+        const keep = briefMessages.filter(m => !m.typing).slice(-40).map(m => ({ role: m.role, text: m.text, action: m.action || null }));
+        localStorage.setItem(BRIEF_KEY, JSON.stringify(keep));
+      } catch (e) {}
+    }
+    function loadBriefChat() {
+      try {
+        const list = JSON.parse(localStorage.getItem(BRIEF_KEY));
+        if (Array.isArray(list)) briefMessages.push(...list.filter(m => m && (m.role === 'user' || m.role === 'ai') && typeof m.text === 'string'));
+      } catch (e) {}
+    }
+    loadBriefChat();
 
     function briefRow(i) {
       const total = Number(i.chunks) || 0;
@@ -2651,13 +2678,90 @@
       renderBriefChat();
     }
 
+    const ACTION_LABELS = {
+      open: (a) => 'Open ' + a.filename,
+      filter: (a) => 'Filter library: ' + a.status,
+      tab: (a) => 'Go to ' + a.target,
+      suggest: () => 'Get book suggestions'
+    };
+
     function renderBriefChat() {
       const chat = document.getElementById('brief-chat');
       if (!chat) return;
       chat.innerHTML = briefMessages.length
-        ? briefMessages.map(m => `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${m.typing ? 'Brief is thinking…' : escapeHtml(m.text)}</div>`).join('')
+        ? briefMessages.map((m, i) => {
+            const action = m.action && m.role === 'ai'
+              ? `<div class="action-chip"><span>${escapeHtml((ACTION_LABELS[m.action.type] || (() => m.action.type))(m.action))}?</span><button type="button" class="allow" data-allow="${i}">Allow</button><button type="button" data-dismiss="${i}">Dismiss</button></div>`
+              : '';
+            const body = m.typing ? 'Brief is thinking…' : escapeHtml(m.fresh ? '' : m.text);
+            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${action}</div>`;
+          }).join('')
         : '<div class="bubble ai">Hey, I\'m Brief. I live in this tool: ask me about your library, what you\'ve read, or what to extract next.</div>';
+      const chips = document.getElementById('prompt-chips');
+      if (chips) chips.hidden = briefMessages.length > 0;
     }
+
+    // Reveal a reply progressively (the API itself is buffered).
+    let briefTypeTimer = null;
+    function typeOut(el, text, done) {
+      if (!el) { if (done) done(); return; }
+      if (briefTypeTimer) { clearInterval(briefTypeTimer); briefTypeTimer = null; }
+      let i = 0;
+      el.textContent = '';
+      briefTypeTimer = setInterval(() => {
+        i = Math.min(text.length, i + 3);
+        el.textContent = text.slice(0, i);
+        if (i >= text.length) { clearInterval(briefTypeTimer); briefTypeTimer = null; if (done) done(); }
+      }, 16);
+    }
+
+    function performBriefAction(action) {
+      if (!action) return;
+      const navTo = (target) => {
+        const btn = document.querySelector('.nav-item[data-target="' + target + '"]');
+        if (btn) btn.click();
+      };
+      if (action.type === 'open') openByFilename(action.filename);
+      else if (action.type === 'filter') {
+        navTo('view-library');
+        libraryStatusFilter = action.status;
+        document.querySelectorAll('#library-filters .chip').forEach(c => c.classList.toggle('active', c.dataset.filter === action.status));
+        paintLibrary();
+      } else if (action.type === 'tab') navTo('view-' + action.target);
+      else if (action.type === 'suggest') {
+        navTo('view-home');
+        const btn = document.getElementById('suggest-btn');
+        if (btn && btn.style.display !== 'none') btn.click();
+      }
+      haptic();
+    }
+
+    document.getElementById('brief-chat').addEventListener('click', (e) => {
+      if (!e.target.closest) return;
+      const allow = e.target.closest('[data-allow]');
+      if (allow) {
+        const m = briefMessages[Number(allow.dataset.allow)];
+        if (m && m.action) performBriefAction(m.action);
+        if (m) m.action = null;
+        saveBriefChat();
+        renderBriefChat();
+        return;
+      }
+      const dis = e.target.closest('[data-dismiss]');
+      if (dis) {
+        const m = briefMessages[Number(dis.dataset.dismiss)];
+        if (m) m.action = null;
+        saveBriefChat();
+        renderBriefChat();
+      }
+    });
+
+    document.getElementById('prompt-chips').addEventListener('click', (e) => {
+      const chip = e.target.closest ? e.target.closest('.chip') : null;
+      if (!chip) return;
+      document.getElementById('brief-input').value = chip.textContent.trim();
+      document.getElementById('brief-form').requestSubmit();
+    });
 
     document.getElementById('brief-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2684,11 +2788,21 @@
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
         briefMessages.pop(); // typing indicator
-        briefMessages.push({ role: 'ai', text: data.reply || 'No reply.' });
+        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true };
+        briefMessages.push(entry);
+        saveBriefChat();
+        renderBriefChat();
+        const bubbles = document.querySelectorAll('#brief-chat .bubble.ai');
+        typeOut(bubbles[bubbles.length - 1], entry.text, () => {
+          entry.fresh = false;
+          renderBriefChat();
+        });
+        return;
       } catch (err) {
         briefMessages.pop();
         briefMessages.push({ role: 'ai', text: "Brief couldn't answer: " + err.message });
       }
+      saveBriefChat();
       renderBriefChat();
     });
 
