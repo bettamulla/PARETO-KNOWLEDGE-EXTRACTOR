@@ -2437,7 +2437,12 @@
       requestAnimationFrame(() => onboardingModal.classList.add('active'));
       document.body.style.overflow = 'hidden';
     }
-    document.getElementById('onboarding-start').addEventListener('click', finishOnboarding);
+    // Get started funnels into sign-in; Maybe later drops straight into the app.
+    document.getElementById('onboarding-start').addEventListener('click', () => {
+      finishOnboarding();
+      document.getElementById('account-modal').classList.add('active');
+      document.body.style.overflow = 'hidden';
+    });
     document.getElementById('onboarding-later').addEventListener('click', finishOnboarding);
     onboardingModal.addEventListener('click', (event) => { if (event.target === onboardingModal) finishOnboarding(); });
 
