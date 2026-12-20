@@ -12,5 +12,31 @@
     "api/config.js": {
       "maxDuration": 10
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/logo.svg",
+      "destination": "/index.js"
+    },
+    {
+      "source": "/robot.svg",
+      "destination": "/index.js"
+    },
+    {
+      "source": "/icon-180.png",
+      "destination": "/index.js"
+    },
+    {
+      "source": "/icon-512.png",
+      "destination": "/index.js"
+    },
+    {
+      "source": "/manifest.json",
+      "destination": "/index.js"
+    },
+    {
+      "source": "/sw.js",
+      "destination": "/index.js"
+    }
+  ]
 }

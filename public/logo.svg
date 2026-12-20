@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Pareto Book Extractor</title>
+  <desc id="desc">An open book releasing three distilled insight rays.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#20283a"/>
+      <stop offset="0.58" stop-color="#0b1224"/>
+      <stop offset="1" stop-color="#05070e"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b315f"/>
+      <stop offset="1" stop-color="#071530"/>
+    </linearGradient>
+    <linearGradient id="ray" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#0a84ff"/>
+      <stop offset="1" stop-color="#a8e8ff"/>
+    </linearGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <path d="M74 350c56-25 113-24 182 9v72c-69-34-126-35-182-9z" fill="url(#page)" stroke="#456aa6" stroke-opacity=".58" stroke-width="5"/>
+  <path d="M438 350c-56-25-113-24-182 9v72c69-34 126-35 182-9z" fill="url(#page)" stroke="#456aa6" stroke-opacity=".58" stroke-width="5"/>
+  <path d="M256 359v72" stroke="#061027" stroke-width="7" stroke-linecap="round"/>
+  <g filter="url(#glow)" fill="url(#ray)">
+    <path d="M256 371 207 276 246 302 256 194 266 302 305 276z"/>
+    <path d="M236 370 169 303 218 327z"/>
+    <path d="M276 370 343 303 294 327z"/>
+  </g>
+  <path d="M75 350c55-25 113-24 181 9M437 350c-55-25-113-24-181 9" fill="none" stroke="#75b9ff" stroke-opacity=".42" stroke-width="5" stroke-linecap="round"/>
+</svg>
