@@ -8,6 +8,15 @@ const { execSync } = require("child_process");
 const Busboy = require("busboy");
 const { parseEpub, chunkBook, countWords, EpubError } = require("../epub-parser");
 
+const APP_ROOT = path.join(__dirname, "..");
+const STATIC_ASSETS = {
+  "/sw.js": ["sw.js", "application/javascript; charset=utf-8"],
+  "/manifest.json": ["manifest.json", "application/manifest+json; charset=utf-8"],
+  "/logo.svg": ["logo.svg", "image/svg+xml"],
+  "/icon-180.png": ["icon-180.png", "image/png"],
+  "/icon-512.png": ["icon-512.png", "image/png"],
+};
+
 // NVIDIA API key
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || "";
 
@@ -28,6 +37,38 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  const staticAsset = STATIC_ASSETS[pathname];
+  if (req.method === "GET" && staticAsset) {
+    try {
+      const [filename, contentType] = staticAsset;
+      const body = fs.readFileSync(path.join(APP_ROOT, filename));
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Cache-Control": pathname === "/sw.js" || pathname === "/manifest.json"
+          ? "no-cache"
+          : "public, max-age=31536000, immutable",
+      });
+      res.end(body);
+    } catch (e) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found");
+    }
+    return;
+  }
+
+  // Keep local development on the same modern PWA shell as production.
+  if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
+    try {
+      const html = fs.readFileSync(path.join(APP_ROOT, "index.html"), "utf-8");
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
+      res.end(html);
+    } catch (e) {
+      res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Failed to load app shell: " + e.message);
+    }
     return;
   }
 
