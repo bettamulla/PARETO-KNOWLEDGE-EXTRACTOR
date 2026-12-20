@@ -499,6 +499,43 @@
       mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
     }
     .new-chip { background: rgba(245, 245, 247, 0.9); color: #000; }
+    /* Library: bulk selection */
+    .selection-bar {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(var(--nav-height) + 22px + var(--safe-area-bottom));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: rgba(38, 38, 40, 0.9);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), inset 0 0.5px 0 rgba(255, 255, 255, 0.2);
+      z-index: 110;
+    }
+    .selection-bar[hidden] { display: none; }
+    .selection-bar span { flex: 1; font-size: 0.875rem; font-weight: 600; }
+    .selection-bar .btn-outline { flex: none; width: auto; min-height: 38px; padding: 0 14px; }
+    .library-item.selected .cover { outline: 3px solid var(--tint); outline-offset: 2px; }
+    .select-mark {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.5);
+      border: 1.5px solid rgba(255, 255, 255, 0.7);
+      color: #fff;
+      font-size: 0.75rem;
+    }
+    .library-item.selected .select-mark { background: var(--tint); border-color: var(--tint); }
     /* Home: AI suggestions */
     .suggest-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
     .suggest-item { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--surface); border-radius: 14px; }
@@ -1198,10 +1235,22 @@
         <button type="button" class="chip" data-filter="progress">In progress</button>
         <button type="button" class="chip" data-filter="finished">Finished</button>
       </div>
+      <div class="chip-row" id="library-tools">
+        <button type="button" class="chip" id="sort-btn">⇅ Recent</button>
+        <button type="button" class="chip" id="select-btn">Select</button>
+        <button type="button" class="chip" id="export-btn">Export</button>
+        <button type="button" class="chip" id="import-btn">Import</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+      </div>
       <p class="item-meta" id="storage-usage"></p>
       <div id="pull-indicator" aria-hidden="true" style="height:0"></div>
       <input class="auth-input" id="library-search" type="search" placeholder="Search library" autocomplete="off" style="margin-bottom:1rem">
       <div id="library-list" class="library-list"></div>
+      <div class="selection-bar" id="selection-bar" hidden>
+        <span id="selection-count">0 selected</span>
+        <button type="button" class="btn-outline" id="selection-cancel">Cancel</button>
+        <button type="button" class="btn-outline btn-accent" id="selection-delete">Delete</button>
+      </div>
     </section>
 
   </div>
@@ -1463,6 +1512,97 @@
       haptic();
     });
 
+    // ---- Library tools: sort, bulk select, export/import ----
+    const sortBtn = document.getElementById('sort-btn');
+    sortBtn.textContent = '⇅ ' + SORT_LABELS[librarySort];
+    sortBtn.addEventListener('click', () => {
+      librarySort = SORT_ORDER[(SORT_ORDER.indexOf(librarySort) + 1) % SORT_ORDER.length];
+      try { localStorage.setItem('pareto-library-sort', librarySort); } catch (e) {}
+      sortBtn.textContent = '⇅ ' + SORT_LABELS[librarySort];
+      paintLibrary();
+      haptic();
+    });
+
+    function updateSelectionBar() {
+      const bar = document.getElementById('selection-bar');
+      bar.hidden = !selectionMode;
+      document.getElementById('selection-count').textContent = selectedFiles.size + ' selected';
+      document.getElementById('selection-delete').disabled = !selectedFiles.size;
+    }
+    window.toggleSelect = function(idx) {
+      const item = libraryView[idx];
+      if (!item) return;
+      if (selectedFiles.has(item.filename)) selectedFiles.delete(item.filename);
+      else selectedFiles.add(item.filename);
+      paintLibrary();
+      updateSelectionBar();
+      haptic();
+    };
+    document.getElementById('select-btn').addEventListener('click', () => {
+      selectionMode = !selectionMode;
+      if (!selectionMode) selectedFiles.clear();
+      document.getElementById('select-btn').classList.toggle('active', selectionMode);
+      paintLibrary();
+      updateSelectionBar();
+    });
+    document.getElementById('selection-cancel').addEventListener('click', () => {
+      selectionMode = false;
+      selectedFiles.clear();
+      document.getElementById('select-btn').classList.remove('active');
+      paintLibrary();
+      updateSelectionBar();
+    });
+    document.getElementById('selection-delete').addEventListener('click', async () => {
+      if (!selectedFiles.size) return;
+      if (!confirm('Delete ' + selectedFiles.size + ' extraction(s)?')) return;
+      for (const filename of [...selectedFiles]) {
+        const item = libraryView.find(i => i.filename === filename);
+        if (item && item.source === 'server') {
+          try { await fetch('/api/library?filename=' + encodeURIComponent(filename), { method: 'DELETE', headers: authHeaders() }); } catch (e) {}
+        }
+        deleteFromLibrary(filename);
+      }
+      selectedFiles.clear();
+      selectionMode = false;
+      document.getElementById('select-btn').classList.remove('active');
+      paintLibrary();
+      updateSelectionBar();
+      renderHome();
+    });
+
+    document.getElementById('export-btn').addEventListener('click', () => {
+      const data = JSON.stringify({ version: 1, exportedAt: Date.now(), items: libraryCache }, null, 1);
+      const blob = new Blob([data], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'pareto-library-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    });
+    document.getElementById('import-btn').addEventListener('click', () => document.getElementById('import-file').click());
+    document.getElementById('import-file').addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        const items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
+        let n = 0;
+        for (const it of items) {
+          if (!it || typeof it.filename !== 'string' || typeof it.text !== 'string') continue;
+          saveToLibrary({ ...it, createdAt: it.createdAt || Date.now() });
+          n++;
+        }
+        alert('Imported ' + n + ' extraction(s).');
+        await renderLibrary();
+        renderHome();
+      } catch (err) {
+        alert('Import failed: ' + err.message);
+      }
+      e.target.value = '';
+    });
+
     // How much the on-device library occupies (2 bytes per text char).
     function updateStorageUsage() {
       const bytes = libraryCache.reduce((n, i) => n + (i.text ? i.text.length * 2 : 0), 0);
@@ -1592,6 +1732,14 @@
     let libraryFilter = '';
     // Status chip: all | extracting | progress | finished.
     let libraryStatusFilter = 'all';
+    // Sort order and bulk-selection state.
+    const SORT_ORDER = ['recent', 'title', 'progress', 'size'];
+    const SORT_LABELS = { recent: 'Recent', title: 'Title', progress: 'Progress', size: 'Size' };
+    let librarySort = 'recent';
+    try { librarySort = localStorage.getItem('pareto-library-sort') || 'recent'; } catch (e) {}
+    if (!SORT_ORDER.includes(librarySort)) librarySort = 'recent';
+    let selectionMode = false;
+    const selectedFiles = new Set();
 
     // ---- Supabase Auth (email/password) ----
     // Your library rows are scoped to this account server-side; signing
@@ -1858,6 +2006,13 @@
       // Keep the real index so onclick handlers still address libraryView.
       const offlineFiles = new Set(loadLibrary().map(i => i.filename));
       const rows = libraryView.map((item, idx) => ({ item, idx })).filter(matches);
+      const sorters = {
+        recent: (a, b) => (new Date(b.item.createdAt).getTime() || 0) - (new Date(a.item.createdAt).getTime() || 0),
+        title: (a, b) => String(a.item.filename).localeCompare(String(b.item.filename)),
+        progress: (a, b) => (Number(b.item.readPosition) || 0) / (Number(b.item.chunks) || 1) - (Number(a.item.readPosition) || 0) / (Number(a.item.chunks) || 1),
+        size: (a, b) => String(b.item.text || '').length - String(a.item.text || '').length
+      };
+      rows.sort(sorters[librarySort] || sorters.recent);
       if (!rows.length) {
         const msg = libraryFilter ? `No matches for “${escapeHtml(libraryFilter)}”.` : 'No books in this filter yet.';
         list.innerHTML = extractingBanner + `<div style="text-align:center; padding: 2rem 1rem; color: var(--muted);">${msg}</div>`;
@@ -1873,10 +2028,11 @@
         const isExtracting = item.filename === activeExtractionFilename;
         const isNew = Date.now() - new Date(item.createdAt).getTime() < 48 * 3600 * 1000;
         return `
-        <div class="library-item">
-          <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="openDetails(${idx})" aria-label="Details for ${escapeHtml(coverTitle)}">
+        <div class="library-item${selectionMode && selectedFiles.has(item.filename) ? ' selected' : ''}">
+          <button type="button" class="cover" style="--h:${coverHue(item.filename)}" onclick="${selectionMode ? 'toggleSelect(' + idx + ')' : 'openDetails(' + idx + ')'}" aria-label="${selectionMode ? 'Select' : 'Details for'} ${escapeHtml(coverTitle)}">
             <span class="cover-genre">${escapeHtml(genreLabel(item.genre, item.subtype))}</span>
             <span class="cover-title">${escapeHtml(coverTitle)}</span>
+            ${selectionMode ? `<span class="select-mark">${selectedFiles.has(item.filename) ? '✓' : ''}</span>` : ''}
             ${isExtracting ? `<span class="cover-ring" style="--pct:${Math.round(activeExtractionPercent)}"><span>Extracting ${Math.round(activeExtractionPercent)}%</span></span>` : ''}
           </button>
           <div class="item-info">
@@ -2096,6 +2252,12 @@
         const localCopy = loadLibrary().find(i => i.filename === item.filename);
         const bookmarkCount = localCopy && Array.isArray(localCopy.bookmarks) ? localCopy.bookmarks.length : 0;
         const isOffline = !!localCopy;
+        let pendingList = [];
+        try { pendingList = JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch (e) {}
+        const isPending = pendingList.some(p => p.filename === item.filename);
+        const syncState = item.source === 'server'
+          ? 'Synced to account'
+          : (currentUser ? (isPending ? 'Pending sync (failed earlier)' : 'Not synced yet') : 'On this device');
         modalContent.innerHTML = `
           <div class="detail-card">
             <div class="detail-cover" style="--h:${coverHue(item.filename)}"><span>${escapeHtml(title)}</span></div>
@@ -2106,7 +2268,7 @@
               ${chunks ? `<div><span>Sections</span><span>${chunks}</span></div>
               <div><span>Progress</span><span>${pct}% · section ${pos} of ${chunks}</span></div>` : ''}
               ${bookmarkCount ? `<div><span>Bookmarks</span><span>${bookmarkCount} section(s)</span></div>` : ''}
-              <div><span>Saved</span><span>${item.source === 'server' ? 'Synced to account' : 'On this device'}${isOffline ? ' · offline' : ''}</span></div>
+              <div><span>Saved</span><span>${syncState}${isOffline ? ' · offline' : ''}</span></div>
               <div><span>Added</span><span>${new Date(item.createdAt).toLocaleDateString()}</span></div>
             </div>
             ${excerpt ? `<p class="detail-excerpt">“${escapeHtml(excerpt)}…”</p>` : ''}
@@ -2115,6 +2277,7 @@
               <button type="button" class="btn-outline" onclick="closeReaderModal(); deleteItem(${idx})">Delete</button>
             </div>
             ${item.source === 'server' && !isOffline ? '<button type="button" class="btn-outline" id="offline-btn" style="width:100%; margin-top:8px;">Save for offline</button>' : ''}
+            ${item.source === 'device' && currentUser ? '<button type="button" class="btn-outline" id="sync-item-btn" style="width:100%; margin-top:8px;">Sync to account</button>' : ''}
           </div>`;
         const offBtn = document.getElementById('offline-btn');
         if (offBtn) offBtn.addEventListener('click', () => {
@@ -2126,6 +2289,20 @@
           offBtn.textContent = 'Saved ✓';
           offBtn.disabled = true;
           renderLibrary();
+        });
+        const syncItemBtn = document.getElementById('sync-item-btn');
+        if (syncItemBtn) syncItemBtn.addEventListener('click', async () => {
+          syncItemBtn.disabled = true;
+          syncItemBtn.textContent = 'Syncing…';
+          try {
+            await saveToServerLibrary({ filename: item.filename, text, author, genre, subtype, chunks, readPosition: pos });
+            syncItemBtn.textContent = 'Synced ✓';
+            renderLibrary();
+          } catch (e) {
+            queuePendingSync({ filename: item.filename, text, author, genre, subtype, chunks, readPosition: pos });
+            syncItemBtn.textContent = 'Queued (will retry)';
+            syncItemBtn.disabled = false;
+          }
         });
       } catch (e) {
         modalContent.innerHTML = '<p>' + escapeHtml(e.message) + '</p>';
