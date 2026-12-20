@@ -448,24 +448,9 @@
     .link-more { border: 0; background: transparent; color: var(--muted); font-size: 1.5rem; line-height: 1; padding: 0 6px 10px; cursor: pointer; }
     .recent-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 1.5rem; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
     .recent-book { flex: none; width: 108px; border: 0; padding: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-    .mini-cover {
-      width: 100%;
-      aspect-ratio: 2 / 3;
-      display: flex;
-      align-items: flex-end;
-      padding: 10px;
-      border-radius: 4px 8px 8px 4px;
-      background:
-        linear-gradient(90deg, rgba(0,0,0,0.38) 0, rgba(255,255,255,0.14) 3%, rgba(0,0,0,0) 7%),
-        linear-gradient(155deg, hsl(var(--h) 52% 40%), hsl(calc(var(--h) + 32) 58% 16%));
-      box-shadow: 0 0 0 0.5px rgba(255,255,255,0.14), 0 8px 22px rgba(0,0,0,0.55);
-      color: #fff;
-      font-family: var(--font-serif);
-      font-weight: 700;
-      font-size: 0.75rem;
-      line-height: 1.15;
-      overflow: hidden;
-    }
+    .mini-cover { width: 100%; aspect-ratio: 2 / 3; }
+    .mini-cover .cover-title { font-size: 0.8rem; -webkit-line-clamp: 4; }
+    .mini-cover .cover-genre { font-size: 0.6rem; }
     .mini-caption { display: block; margin-top: 6px; font-size: 0.6875rem; color: var(--muted); }
     /* Library: filter chips */
     .chip-row { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 1rem; padding-bottom: 4px; touch-action: pan-x; }
@@ -2009,6 +1994,9 @@
     // Paint the current libraryView without touching the network. Kept
     // separate so switching tabs / refreshing never blanks the list.
     function paintLibrary() {
+      // Keep the top-right ring in step with whatever the list shows
+      // (sign-in, sync, delete and extraction all end up painting here).
+      updateProgressRing();
       const list = document.getElementById('library-list');
       if (!libraryView.length) {
         list.innerHTML = libraryFetchDone
@@ -2888,8 +2876,11 @@
         const pos = Number(i.readPosition) || 0;
         const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
         return `<button type="button" class="recent-book" data-filename="${escapeHtml(i.filename)}">
-          <span class="mini-cover" style="--h:${coverHue(i.filename)}">${escapeHtml(shortTitle(i.filename))}</span>
-          <span class="mini-caption">${total ? pct + '% read · ~' + minutesLeft(i) + ' min' : 'Not started'}</span>
+          <span class="cover mini-cover" style="--h:${coverHue(i.filename)}">
+            <span class="cover-genre">${escapeHtml(genreLabel(i.genre, i.subtype))}</span>
+            <span class="cover-title">${escapeHtml(shortTitle(i.filename))}</span>
+          </span>
+          <span class="mini-caption">${total ? pct + '% · ~' + minutesLeft(i) + ' min' : 'Not started'}</span>
         </button>`;
       }).join('');
     }
