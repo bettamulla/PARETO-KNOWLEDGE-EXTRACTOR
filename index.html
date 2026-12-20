@@ -229,14 +229,16 @@
        backdrop blur, hairline translucent border, inner highlight and
        restrained depth. Solid fallback when backdrop-filter is missing. */
     .glass, .nav-capsule, .nav-search {
-      background: rgba(255, 255, 255, 0.07);
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.035)),
+        rgba(35, 35, 35, 0.42);
       -webkit-backdrop-filter: blur(22px) saturate(180%);
       backdrop-filter: blur(22px) saturate(180%);
       border: 0.5px solid rgba(255, 255, 255, 0.14);
       box-shadow:
         inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
-        inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
-        0 14px 36px rgba(0, 0, 0, 0.55);
+        inset 0 -0.5px 0 rgba(0, 0, 0, 0.18),
+        0 14px 35px rgba(0, 0, 0, 0.35);
     }
     @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
       .glass, .nav-capsule, .nav-search { background: rgba(22, 22, 24, 0.92); }
@@ -281,10 +283,10 @@
     .nav-item:active { transform: scale(0.96); }
     .nav-item.active {
       color: var(--tint);
-      background: rgba(255, 255, 255, 0.14);
-      -webkit-backdrop-filter: blur(22px) saturate(180%);
-      backdrop-filter: blur(22px) saturate(180%);
-      box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.30);
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.07));
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.20),
+        0 4px 14px rgba(0, 0, 0, 0.16);
     }
 
     .nav-icon {
@@ -1536,6 +1538,15 @@
       haptic();
     });
 
+    // Sort order and bulk-selection state (declared before first use below).
+    const SORT_ORDER = ['recent', 'title', 'progress', 'size'];
+    const SORT_LABELS = { recent: 'Recent', title: 'Title', progress: 'Progress', size: 'Size' };
+    let librarySort = 'recent';
+    try { librarySort = localStorage.getItem('pareto-library-sort') || 'recent'; } catch (e) {}
+    if (!SORT_ORDER.includes(librarySort)) librarySort = 'recent';
+    let selectionMode = false;
+    const selectedFiles = new Set();
+
     // ---- Library tools: sort, bulk select, export/import ----
     const sortBtn = document.getElementById('sort-btn');
     sortBtn.textContent = '⇅ ' + SORT_LABELS[librarySort];
@@ -1756,15 +1767,6 @@
     let libraryFilter = '';
     // Status chip: all | extracting | progress | finished.
     let libraryStatusFilter = 'all';
-    // Sort order and bulk-selection state.
-    const SORT_ORDER = ['recent', 'title', 'progress', 'size'];
-    const SORT_LABELS = { recent: 'Recent', title: 'Title', progress: 'Progress', size: 'Size' };
-    let librarySort = 'recent';
-    try { librarySort = localStorage.getItem('pareto-library-sort') || 'recent'; } catch (e) {}
-    if (!SORT_ORDER.includes(librarySort)) librarySort = 'recent';
-    let selectionMode = false;
-    const selectedFiles = new Set();
-
     // ---- Supabase Auth (email/password) ----
     // Your library rows are scoped to this account server-side; signing
     // in on your phone shows the same synced extractions. Session lives
