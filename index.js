@@ -9,12 +9,39 @@ const fs = require("fs");
 const path = require("path");
 const extractHandler = require("./api/extract.js");
 
+const STATIC_ASSETS = {
+  "/sw.js": ["sw.js", "application/javascript; charset=utf-8"],
+  "/manifest.json": ["manifest.json", "application/manifest+json; charset=utf-8"],
+  "/logo.svg": ["logo.svg", "image/svg+xml"],
+  "/icon-180.png": ["icon-180.png", "image/png"],
+  "/icon-512.png": ["icon-512.png", "image/png"],
+};
+
 async function handler(req, res) {
   let pathname = "/";
   try {
     pathname = new URL(req.url, "http://" + (req.headers.host || "localhost")).pathname;
   } catch (e) {
     pathname = req.url || "/";
+  }
+
+  const staticAsset = STATIC_ASSETS[pathname];
+  if (req.method === "GET" && staticAsset) {
+    try {
+      const [filename, contentType] = staticAsset;
+      const body = fs.readFileSync(path.join(__dirname, filename));
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Cache-Control": pathname === "/sw.js" || pathname === "/manifest.json"
+          ? "no-cache"
+          : "public, max-age=31536000, immutable",
+      });
+      res.end(body);
+    } catch (e) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found");
+    }
+    return;
   }
 
   if (pathname === "/api/extract" || pathname === "/api/library" || pathname.startsWith("/api/library/") || pathname === "/api/config") {
