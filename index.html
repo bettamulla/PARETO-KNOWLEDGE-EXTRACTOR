@@ -241,8 +241,6 @@
        never sits over an input (Brief chat box, search, auth fields). */
     nav { transition: opacity 0.18s ease, transform 0.18s ease; }
     body.keyboard-open nav { opacity: 0; transform: translateY(16px); pointer-events: none; }
-    /* Also tuck it away while scrolling down; reveal on scroll up. */
-    nav.nav-hidden { opacity: 0; transform: translateY(16px); pointer-events: none; }
     /* Reusable glassmorphic surface: see-through white tint, real
        backdrop blur, hairline translucent border, inner highlight and
        restrained depth. Solid fallback when backdrop-filter is missing. */
@@ -2136,20 +2134,6 @@
       if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) document.body.classList.add('keyboard-open');
     });
     document.addEventListener('focusout', () => document.body.classList.remove('keyboard-open'));
-
-    // Tuck the floating nav away while scrolling down so it never covers
-    // content; bring it back when scrolling up or reaching the top.
-    let lastScrollY = 0;
-    window.addEventListener('scroll', () => {
-      const y = window.scrollY || 0;
-      const delta = y - lastScrollY;
-      lastScrollY = y;
-      const navEl = document.querySelector('nav');
-      if (!navEl) return;
-      if (y <= 8) navEl.classList.remove('nav-hidden');
-      else if (delta > 6) navEl.classList.add('nav-hidden');
-      else if (delta < -6) navEl.classList.remove('nav-hidden');
-    }, { passive: true });
     // File selection UI feedback
     const fileInput = document.getElementById('file');
     const fileLabel = document.getElementById('file-label');
