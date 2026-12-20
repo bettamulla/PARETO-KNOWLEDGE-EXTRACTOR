@@ -237,6 +237,12 @@
     }
     .nav-search:active { transform: scale(0.94); }
     .nav-search svg { width: 20px; height: 20px; }
+    /* Hide the floating nav while the on-screen keyboard is open so it
+       never sits over an input (Brief chat box, search, auth fields). */
+    nav { transition: opacity 0.18s ease, transform 0.18s ease; }
+    body.keyboard-open nav { opacity: 0; transform: translateY(16px); pointer-events: none; }
+    /* Also tuck it away while scrolling down; reveal on scroll up. */
+    nav.nav-hidden { opacity: 0; transform: translateY(16px); pointer-events: none; }
     /* Reusable glassmorphic surface: see-through white tint, real
        backdrop blur, hairline translucent border, inner highlight and
        restrained depth. Solid fallback when backdrop-filter is missing. */
@@ -642,7 +648,19 @@
     .rec-title { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rec-meta { font-size: 0.75rem; color: var(--muted); }
     .bubble-copy { display: block; margin-top: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.7rem; padding: 0; cursor: pointer; }
-    .brief-input-row { display: flex; gap: 8px; align-items: center; margin-bottom: 1.5rem; }
+    .brief-input-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      /* Sticky just above the floating nav: the chat scrolls behind it,
+         but the input itself is never covered. */
+      position: sticky;
+      bottom: calc(86px + var(--safe-area-bottom));
+      z-index: 50;
+      padding: 10px 0;
+      margin-bottom: 1.5rem;
+      background: linear-gradient(to top, var(--bg) 78%, transparent);
+    }
 
     .brief-input-row { flex-wrap: wrap; }
     .brief-input-row .auth-input { min-width: 0; }
@@ -2111,6 +2129,27 @@
     // Date eyebrow, e.g. "SUNDAY 20 DECEMBER".
     document.getElementById('today-label').textContent =
       new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
+
+    // Hide the bottom nav while an input is focused (keyboard open) so it
+    // never covers the chat box or search field.
+    document.addEventListener('focusin', (e) => {
+      if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) document.body.classList.add('keyboard-open');
+    });
+    document.addEventListener('focusout', () => document.body.classList.remove('keyboard-open'));
+
+    // Tuck the floating nav away while scrolling down so it never covers
+    // content; bring it back when scrolling up or reaching the top.
+    let lastScrollY = 0;
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY || 0;
+      const delta = y - lastScrollY;
+      lastScrollY = y;
+      const navEl = document.querySelector('nav');
+      if (!navEl) return;
+      if (y <= 8) navEl.classList.remove('nav-hidden');
+      else if (delta > 6) navEl.classList.add('nav-hidden');
+      else if (delta < -6) navEl.classList.remove('nav-hidden');
+    }, { passive: true });
     // File selection UI feedback
     const fileInput = document.getElementById('file');
     const fileLabel = document.getElementById('file-label');
