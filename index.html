@@ -240,6 +240,37 @@
     /* Brief page: nav flush with the bottom so it never overlaps the
        sticky chat box (which clears --nav-height + 16px). */
     body.on-brief nav { bottom: var(--safe-area-bottom); }
+    /* Brief as a literal app screen: the page itself does not scroll on this
+       tab - the chat scrolls in its own area above a static composer, so the
+       nav never moves and no content slides under it. */
+    body.on-brief { overflow: hidden; }
+    body.on-brief .container {
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: calc(78px + var(--safe-area-bottom));
+    }
+    body.on-brief header { flex: none; }
+    body.on-brief #view-brief.active {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      padding-bottom: 0;
+    }
+    body.on-brief .brief-cards { flex: none; }
+    body.on-brief .brief-chat {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    body.on-brief #pinned-row,
+    body.on-brief .prompt-chips,
+    body.on-brief .brief-input-row { flex: none; }
+    body.on-brief .brief-input-row { margin-bottom: 8px; }
     /* Reusable glassmorphic surface: see-through white tint, real
        backdrop blur, hairline translucent border, inner highlight and
        restrained depth. Solid fallback when backdrop-filter is missing. */
