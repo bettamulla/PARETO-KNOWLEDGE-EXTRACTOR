@@ -252,7 +252,7 @@
 
     .nav-item {
       flex: none;
-      min-width: 82px;
+      min-width: 64px;
       height: 54px;
       display: flex;
       flex-direction: column;
@@ -505,6 +505,23 @@
     .suggest-title { font-weight: 600; font-size: 0.9375rem; }
     .suggest-author { color: var(--muted); font-size: 0.8125rem; }
     .suggest-why { color: var(--muted); font-size: 0.8125rem; line-height: 1.45; margin-top: 2px; }
+    /* Brief: context cards + chat */
+    .brief-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 1rem; }
+    .brief-card { background: var(--surface); border-radius: 18px; padding: 14px; min-width: 0; }
+    .brief-card.wide { grid-column: 1 / -1; }
+    .brief-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .brief-row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8125rem; }
+    .brief-row .r-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brief-row .r-meta { flex: none; color: var(--muted); font-size: 0.75rem; }
+    .brief-empty { color: var(--muted); font-size: 0.8125rem; }
+    .brief-chat { display: flex; flex-direction: column; gap: 10px; margin: 0 0 12px; }
+    .bubble { max-width: 88%; padding: 10px 14px; border-radius: 16px; font-size: 0.9375rem; line-height: 1.45; overflow-wrap: anywhere; }
+    .bubble.user { align-self: flex-end; background: var(--tint); color: #fff; border-bottom-right-radius: 6px; }
+    .bubble.ai { align-self: flex-start; background: var(--surface); color: var(--fg); border-bottom-left-radius: 6px; }
+    .bubble.typing { color: var(--muted); }
+    .brief-input-row { display: flex; gap: 8px; align-items: center; margin-bottom: 1.5rem; }
+    .brief-input-row .auth-input { margin-bottom: 0; flex: 1; }
+    .brief-send { width: 44px; height: 44px; }
     /* Account bottom sheet */
     .account-modal { background: rgba(0, 0, 0, 0.55); justify-content: flex-end; }
     .account-sheet {
@@ -1113,6 +1130,31 @@
       <p class="item-meta" id="home-storage"></p>
     </section>
 
+    <!-- Brief View (AI inside the tool) -->
+    <section id="view-brief" class="view">
+      <div class="brief-cards">
+        <div class="brief-card">
+          <p class="stat-eyebrow">Recently read</p>
+          <div class="brief-list" id="brief-recent"></div>
+        </div>
+        <div class="brief-card">
+          <p class="stat-eyebrow">Read the most</p>
+          <div class="brief-list" id="brief-most"></div>
+        </div>
+        <div class="brief-card wide">
+          <p class="stat-eyebrow">Similar to your shelf</p>
+          <div class="brief-list" id="brief-similar"></div>
+        </div>
+      </div>
+      <div class="brief-chat" id="brief-chat"></div>
+      <form class="brief-input-row" id="brief-form">
+        <input class="auth-input" id="brief-input" placeholder="Ask Brief…" autocomplete="off" enterkeyhint="send">
+        <button class="nav-search brief-send" type="submit" aria-label="Send">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+        </button>
+      </form>
+    </section>
+
     <!-- Library View -->
     <section id="view-library" class="view active">
       <div class="chip-row" id="library-filters">
@@ -1193,6 +1235,10 @@
         <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.1 5.1 1.9-5.1 1.9L12 16.5l-1.9-5.1L5 9.5l5.1-1.9L12 2.5z"/><path d="M18.5 14.5l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.7z"/></svg>
         <span>Extract</span>
       </button>
+      <button class="nav-item" data-target="view-brief">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2a1.2 1.2 0 0 1 1.2 1.2v1.2h3.7A4 4 0 0 1 21 8.6v6.7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8.6a4 4 0 0 1 4-4h3.7V3.4A1.2 1.2 0 0 1 12 2.2zM8.5 10.8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
+        <span>Brief</span>
+      </button>
     </div>
     <button type="button" class="nav-search" id="nav-search" aria-label="Search library">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
@@ -1205,7 +1251,7 @@
     // View Switching
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.view');
-    const PAGE_TITLES = { 'view-library': 'Library', 'view-home': 'Home', 'view-extract': 'Extract' };
+    const PAGE_TITLES = { 'view-library': 'Library', 'view-home': 'Home', 'view-extract': 'Extract', 'view-brief': 'Brief' };
 
     navItems.forEach(item => {
       item.addEventListener('click', () => {
@@ -1222,6 +1268,7 @@
         if (target === 'view-library') renderLibrary();
         if (target === 'view-home') renderHome();
         if (target === 'view-extract') updateContinueCard();
+        if (target === 'view-brief') renderBrief();
       });
     });
 
@@ -2439,6 +2486,78 @@
     document.getElementById('recent-more').addEventListener('click', () => {
       const libBtn = document.querySelector('.nav-item[data-target="view-library"]');
       if (libBtn) libBtn.click();
+    });
+
+    // ---- Brief: the AI that lives inside the tool ----
+    // Scoped server-side: it only helps with this app and your library.
+    const briefMessages = []; // { role: 'user' | 'ai', text, typing? }
+
+    function briefRow(i) {
+      const total = Number(i.chunks) || 0;
+      const pos = Number(i.readPosition) || 0;
+      const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
+      return `<div class="brief-row"><span class="r-title">${escapeHtml(shortTitle(i.filename))}</span><span class="r-meta">${total ? pct + '%' : 'new'}</span></div>`;
+    }
+
+    function renderBrief() {
+      const items = libraryCache.slice();
+      const recent = items.slice()
+        .sort((a, b) => (b.lastReadAt || b.createdAt || 0) - (a.lastReadAt || a.createdAt || 0))
+        .slice(0, 3);
+      const most = items.filter(i => (Number(i.readPosition) || 0) > 0)
+        .sort((a, b) => (Number(b.readPosition) || 0) / (Number(b.chunks) || 1) - (Number(a.readPosition) || 0) / (Number(a.chunks) || 1))
+        .slice(0, 3);
+      const cached = loadSuggestionCache();
+      const similar = cached && Array.isArray(cached.items) ? cached.items.slice(0, 3) : [];
+      const fill = (id, rows, empty) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = rows.length ? rows.join('') : `<span class="brief-empty">${empty}</span>`;
+      };
+      fill('brief-recent', recent.map(briefRow), 'Nothing read yet.');
+      fill('brief-most', most.map(briefRow), 'No progress yet.');
+      fill('brief-similar', similar.map(s => `<div class="brief-row"><span class="r-title">${escapeHtml(s.title)}</span><span class="r-meta">${escapeHtml(s.author || '')}</span></div>`), 'Get suggestions on Home first.');
+      renderBriefChat();
+    }
+
+    function renderBriefChat() {
+      const chat = document.getElementById('brief-chat');
+      if (!chat) return;
+      chat.innerHTML = briefMessages.length
+        ? briefMessages.map(m => `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${m.typing ? 'Brief is thinking…' : escapeHtml(m.text)}</div>`).join('')
+        : '<div class="bubble ai">Hey, I\'m Brief. I live in this tool: ask me about your library, what you\'ve read, or what to extract next.</div>';
+    }
+
+    document.getElementById('brief-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('brief-input');
+      const message = input.value.trim();
+      if (!message) return;
+      input.value = '';
+      briefMessages.push({ role: 'user', text: message });
+      briefMessages.push({ role: 'ai', text: '', typing: true });
+      renderBriefChat();
+      const books = libraryCache.map(i => ({
+        title: shortTitle(i.filename),
+        genre: genreLabel(i.genre, i.subtype),
+        read: Number(i.readPosition) || 0,
+        sections: Number(i.chunks) || 0,
+        lastReadAt: Number(i.lastReadAt) || 0
+      }));
+      try {
+        const resp = await fetch('/api/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ brief: true, message, context: { books: books.slice(0, 30) } })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+        briefMessages.pop(); // typing indicator
+        briefMessages.push({ role: 'ai', text: data.reply || 'No reply.' });
+      } catch (err) {
+        briefMessages.pop();
+        briefMessages.push({ role: 'ai', text: "Brief couldn't answer: " + err.message });
+      }
+      renderBriefChat();
     });
 
     // ---- For you: AI recommendations (online, cached per library) ----

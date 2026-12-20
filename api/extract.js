@@ -315,7 +315,7 @@ function cleanModelText(text) {
   return limitWords(t.trim());
 }
 
-async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, useExtras = true) {
+async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, useExtras = true, rawUser = false) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw httpError(500, "NVIDIA_API_KEY not set in Vercel environment variables");
@@ -347,7 +347,7 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
         stream: true,
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: "Process this chunk (" + label + ") from an ebook.\n\nCHUNK:\n" + chunkText },
+          { role: "user", content: rawUser ? chunkText : "Process this chunk (" + label + ") from an ebook.\n\nCHUNK:\n" + chunkText },
         ],
         temperature: 0.3,
         max_tokens: tokens,
@@ -444,19 +444,19 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
 // (model retired), move to the next candidate — these failures return
 // in well under a second, so falling through costs almost nothing.
 // Timeouts/429/auth propagate immediately (caller retries those).
-async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens) {
+async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens, rawUser = false) {
   let lastErr = null;
   for (const model of modelChain()) {
     try {
       let out;
       try {
-        out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, true);
+        out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, true, rawUser);
       } catch (e) {
         // If a model rejects the reasoning-minimization extras (400),
         // retry the SAME model once without them rather than giving up.
         if (e.status === 400 && Object.keys(modelExtras(model)).length) {
           console.warn("model rejected reasoning extras (" + model + "), retrying plain: " + e.message);
-          out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, false);
+          out = await callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, maxTokens, false, rawUser);
         } else {
           throw e;
         }
@@ -929,7 +929,7 @@ The reader kept these books after extracting their most valuable 20%: ${titles.j
 Genres: ${genres.join(", ") || "unknown"}.
 Suggest 5 books they would likely find interesting: 3 closely related and 2 adjacent-but-fresh. For each give title, author, and one sentence (max 20 words) on why.
 Only recommend real published books. Output ONLY a JSON array, no prose: [{"title":"","author":"","why":""}]`;
-        const raw = await callNvidia(recPrompt, "Recommend from these titles: " + titles.join("; "), "recommendations", 40000, 700);
+        const raw = await callNvidia(recPrompt, "Recommend from these titles: " + titles.join("; "), "recommendations", 40000, 700, true);
         let suggestions = [];
         try {
           const m = raw.match(/\[[\s\S]*\]/);
@@ -940,6 +940,35 @@ Only recommend real published books. Output ONLY a JSON array, no prose: [{"titl
           .map((s) => ({ title: String(s.title || "").slice(0, 200), author: String(s.author || "").slice(0, 120), why: String(s.why || "").slice(0, 200) }))
           .filter((s) => s.title);
         send(res, 200, { suggest: true, suggestions, raw: suggestions.length ? undefined : raw.slice(0, 2000) });
+        return;
+      }
+      // Brief: the in-app assistant. Scoped strictly to this tool and library.
+      if (bodyObj && bodyObj.brief === true) {
+        const message = String(bodyObj.message || "").slice(0, 2000);
+        if (!message.trim()) { send(res, 400, { error: "message is required" }); return; }
+        const ctx = bodyObj.context && typeof bodyObj.context === "object" ? bodyObj.context : {};
+        const books = (Array.isArray(ctx.books) ? ctx.books : []).slice(0, 30).map((b) => ({
+          title: String(b.title || "").slice(0, 200),
+          genre: String(b.genre || "").slice(0, 60),
+          read: Math.max(0, Math.trunc(Number(b.read) || 0)),
+          sections: Math.max(0, Math.trunc(Number(b.sections) || 0)),
+          lastReadAt: Number(b.lastReadAt) || 0,
+        }));
+        const desc = books.map((b) => `${b.title}${b.genre ? " [" + b.genre + "]" : ""}${b.sections ? " " + b.read + "/" + b.sections + " sections" : ""}`).join("; ") || "(library empty)";
+        const byRecent = books.slice().sort((a, b) => b.lastReadAt - a.lastReadAt).slice(0, 3).map((b) => b.title).join(", ") || "(none)";
+        const byMost = books.slice().filter((b) => b.read > 0)
+          .sort((a, b) => b.read / (b.sections || 1) - a.read / (a.sections || 1))
+          .slice(0, 3).map((b) => b.title).join(", ") || "(none)";
+        const briefSystem = `ROLE: BRIEF — the AI assistant that lives inside the Pareto Book Extractor app.
+About the tool: it extracts the most valuable ~20% of an ebook (EPUB, PDF, MOBI/AZW3, DOCX, HTML, RTF, FB2, TXT, MD) with LLMs. Extractions are saved to a library, read section by section with progress tracking, synced to an account, and the Home tab recommends similar books.
+You ONLY help within this tool: how it works, the user's extracted books, reading progress, what to read or extract next, and similar-book suggestions.
+If asked about anything outside that scope, say in one sentence that you only help with the Pareto Book Extractor and its library, then steer back.
+Be brief: 1-4 short sentences, plain text, no headings.
+Library: ${desc}
+Recently read: ${byRecent}
+Read the most: ${byMost}`;
+        const reply = await callNvidia(briefSystem, message, "brief chat", 30000, 500, true);
+        send(res, 200, { brief: true, reply });
         return;
       }
       // Not a suggestion request: hand the parsed body to the upload path.
