@@ -2013,7 +2013,7 @@
       if (target === 'view-library') renderLibrary();
       if (target === 'view-home') renderHome();
       if (target === 'view-extract') updateContinueCard();
-      if (target === 'view-brief') renderBrief();
+      if (target === 'view-brief') { renderBrief(); renderLibrary().then(renderBrief); }
     }
     navItems.forEach(item => item.addEventListener('click', () => activateView(item.dataset.target)));
 
@@ -3746,7 +3746,7 @@
     function scoreBooks(query) {
       const terms = [...new Set((String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []))];
       if (!terms.length) return [];
-      return libraryCache.map(i => {
+      return briefLibraryPool().map(i => {
         const hay = (i.filename + ' ' + (i.author || '') + ' ' + (i.text || '')).toLowerCase();
         let hits = 0;
         for (const t of terms) hits += hay.split(t).length - 1;
@@ -3802,8 +3802,10 @@
     }
 
     function buildBriefContext() {
+      // Merged shelf (server + device): server-only books have no text in
+      // libraryCache, which would make Brief think the library is empty.
       return {
-        books: libraryCache.slice(0, 40).map(i => ({
+        books: briefLibraryPool().slice(0, 40).map(i => ({
           title: shortTitle(i.filename),
           genre: genreLabel(i.genre, i.subtype),
           read: Number(i.readPosition) || 0,
@@ -4061,6 +4063,9 @@
       briefMessages.push({ role: 'user', text: message });
       briefMessages.push({ role: 'ai', text: '', typing: true });
       renderBriefChat();
+      // If the shelf hasn't loaded yet, wait for it once so Brief sees the
+      // books instead of claiming an empty library.
+      if (!briefLibraryPool().length) { try { await renderLibrary(); } catch (e) {} }
       const context = buildBriefContext();
       context.candidates = scoreBooks(message).map(({ item, hits }) => ({
         title: shortTitle(item.filename),
