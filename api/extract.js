@@ -94,6 +94,8 @@ async function readJsonUpload(req) {
     // it gets its own full 60s instead of racing one clock for the book.
     probe: obj.probe === true,
     chunkIndex: Number.isInteger(obj.chunkIndex) ? obj.chunkIndex : undefined,
+    focus: typeof obj.focus === "string" ? obj.focus.slice(0, 20) : "",
+    depth: typeof obj.depth === "string" ? obj.depth.slice(0, 20) : "",
     cullText: undefined,
     priorThemes: "",
   };
@@ -1054,9 +1056,23 @@ Never invent filenames: only use titles from the Library above. Otherwise omit t
 
     // 4. Build system prompt (+ language rule: prevents stray-script
     //    fragments leaking into otherwise monolingual output)
+    // Depth scales the output budget; focus steers what gets kept.
+    const DEPTH_CFG = {
+      tight: { words: 120, bullets: "3-4", tokens: 550 },
+      standard: { words: 180, bullets: "4-6", tokens: 650 },
+      rich: { words: 260, bullets: "6-8", tokens: 900 },
+    };
+    const depthCfg = DEPTH_CFG[file.depth] || DEPTH_CFG.standard;
+    const focusInstruction = {
+      actionable: "FOCUS: prioritise concrete actions, tactics and steps the reader can apply. Skip biography, anecdotes and background.",
+      themes: "FOCUS: prioritise core ideas, arguments and mental models. Skip plot and biography.",
+      characters: "FOCUS: prioritise people, their motivations, relationships and how they change. Skip filler and statistics.",
+      narrative: "FOCUS: prioritise the story arc, turning points and cause-and-effect. Skip lists and repetition.",
+    }[file.focus] || "";
     const extractionPrompt = buildSystemPrompt(gi) +
       "\n\nLANGUAGE: Write entirely in the same language as the source chunk. Do not mix in other languages or scripts." +
-      "\n\nOUTPUT CONTRACT (this overrides the framework headings above): ignore CORE MESSAGE / VITAL / ACTIONABLE / INSIGHTS / DISTILLATION headings. Output ONLY 4-6 tight bullets of the highest-value points from this chunk, at most 35 words per bullet and at most 180 words in total. No introduction, no summary paragraphs, no repetition. Keep only the most valuable themes (the Pareto top ~20% by value); do not pad with blabber, summaries, or repetition to reach a target word count.";
+      "\n\nOUTPUT CONTRACT (this overrides the framework headings above): ignore CORE MESSAGE / VITAL / ACTIONABLE / INSIGHTS / DISTILLATION headings. Output ONLY " + depthCfg.bullets + " tight bullets of the highest-value points from this chunk, at most 35 words per bullet and at most " + depthCfg.words + " words in total. No introduction, no summary paragraphs, no repetition. Keep only the most valuable themes (the Pareto top ~20% by value); do not pad with blabber, summaries, or repetition to reach a target word count." +
+      (focusInstruction ? "\n\n" + focusInstruction : "");
     const systemPrompt = typeof file.cullText === "string"
       ? "ROLE: GLOBAL CULLER — second pass over candidate extraction notes from one part of a book.\n" +
         "Keep ONLY the highest-value points (roughly the top 20%): drop anything already covered by the earlier kept themes below, merge overlapping points, and cut weak or repetitive material. Add NO new facts that are not in the candidate notes. Output tight bullets only, roughly 70-110 words, in the same language as the notes. Do not mix languages or scripts.\n\n" +
@@ -1102,10 +1118,10 @@ Never invent filenames: only use titles from the Library above. Otherwise omit t
     let cooldownUntil = 0;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    async function callWithRetry(chunk) {
+    async function callWithRetry(chunk, maxTokensOverride) {
       const MAX_ATTEMPTS = 4;
       let lastErr = null;
-      let tokens = Math.max(250, parseInt(process.env.NVIDIA_MAX_TOKENS || "650", 10) || 650);
+      let tokens = Math.max(250, maxTokensOverride || parseInt(process.env.NVIDIA_MAX_TOKENS || "650", 10) || 650);
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const wait = cooldownUntil - Date.now();
         if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
@@ -1174,7 +1190,7 @@ Never invent filenames: only use titles from the Library above. Otherwise omit t
         send(res, 400, { error: "chunkIndex " + idx + " out of range (0.." + (chunks.length - 1) + ")" });
         return;
       }
-      const result = await callWithRetry(chunks[idx]); // errors -> outer catch (status/message)
+      const result = await callWithRetry(chunks[idx], depthCfg.tokens); // errors -> outer catch (status/message)
       send(res, 200, {
         text: "### " + chunks[idx].label + "\n\n" + result,
         label: chunks[idx].label,
@@ -1187,6 +1203,7 @@ Never invent filenames: only use titles from the Library above. Otherwise omit t
         chunksProcessed: 1,
         partial: false,
         build: BUILD_TAG,
+        model: workingModel,
         elapsedMs: Date.now() - startedAt,
         book,
       });

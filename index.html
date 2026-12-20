@@ -1122,6 +1122,22 @@
             </label>
             <input type="file" id="file" name="file" multiple>
           </div>
+          <div class="extract-options">
+            <p class="stat-eyebrow">Focus</p>
+            <div class="chip-row" id="focus-chips">
+              <button type="button" class="chip active" data-focus="full">Full</button>
+              <button type="button" class="chip" data-focus="actionable">Actionable</button>
+              <button type="button" class="chip" data-focus="themes">Themes</button>
+              <button type="button" class="chip" data-focus="characters">Characters</button>
+              <button type="button" class="chip" data-focus="narrative">Narrative</button>
+            </div>
+            <p class="stat-eyebrow">Depth</p>
+            <div class="chip-row" id="depth-chips">
+              <button type="button" class="chip" data-depth="tight">Tight</button>
+              <button type="button" class="chip active" data-depth="standard">Standard</button>
+              <button type="button" class="chip" data-depth="rich">Rich</button>
+            </div>
+          </div>
           <button type="submit" class="primary" id="submit-btn">Extract Knowledge</button>
           <button type="button" class="btn-outline" id="cancel-btn" style="display:none">Cancel</button>
         </form>
@@ -2278,6 +2294,7 @@
             </div>
             ${item.source === 'server' && !isOffline ? '<button type="button" class="btn-outline" id="offline-btn" style="width:100%; margin-top:8px;">Save for offline</button>' : ''}
             ${item.source === 'device' && currentUser ? '<button type="button" class="btn-outline" id="sync-item-btn" style="width:100%; margin-top:8px;">Sync to account</button>' : ''}
+            <button type="button" class="btn-outline" id="recull-btn" style="width:100%; margin-top:8px;">Re-cull text</button>
           </div>`;
         const offBtn = document.getElementById('offline-btn');
         if (offBtn) offBtn.addEventListener('click', () => {
@@ -2302,6 +2319,32 @@
             queuePendingSync({ filename: item.filename, text, author, genre, subtype, chunks, readPosition: pos });
             syncItemBtn.textContent = 'Queued (will retry)';
             syncItemBtn.disabled = false;
+          }
+        });
+        const recullBtn = document.getElementById('recull-btn');
+        if (recullBtn) recullBtn.addEventListener('click', async () => {
+          if (!confirm('Re-run the global cull on this extraction? Long books can take a while.')) return;
+          recullBtn.disabled = true;
+          try {
+            const candidateParts = splitSections(text).map(s => s.body);
+            const culled = await runCullPass(candidateParts, {
+              onProgress: (g, n) => { recullBtn.textContent = 'Culling ' + (g + 1) + '/' + n + '…'; }
+            });
+            if (!culled.length) throw new Error('Cull returned nothing.');
+            const newText = culled.join('\n\n');
+            const existingEntry = loadLibrary().find(i => i.filename === item.filename) || {};
+            saveToLibrary({ ...existingEntry, filename: item.filename, text: newText, author, genre, subtype, chunks: culled.length, readPosition: 0, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+            try {
+              await saveToServerLibrary({ filename: item.filename, text: newText, author, genre, subtype, chunks: culled.length, readPosition: 0 });
+            } catch (e) {
+              queuePendingSync({ filename: item.filename, text: newText, author, genre, subtype, chunks: culled.length, readPosition: 0 });
+            }
+            recullBtn.textContent = 'Re-culled ✓';
+            renderLibrary();
+            renderHome();
+          } catch (e) {
+            recullBtn.textContent = 'Re-cull failed: ' + e.message.slice(0, 60);
+            recullBtn.disabled = false;
           }
         });
       } catch (e) {
@@ -3152,7 +3195,7 @@
       const recovered = [];
       for (const idx of ctx.failed) {
         try {
-          const data = await postJson({ ...ctx.base, chunkIndex: idx });
+          const data = await postJson({ ...ctx.base, chunkIndex: idx, focus: ctx.focus, depth: ctx.depth });
           const text = data.text || '';
           if (text && !text.includes('_(skipped:')) recovered.push(text);
         } catch (e) { /* keep going */ }
@@ -3275,6 +3318,33 @@
     // queue and run one after another.
     const extractionQueue = [];
     let extractionRunning = false;
+    // Model that handled the last section (shown on completion).
+    let lastExtractionModel = '';
+    // Extraction focus + depth preferences (sent with every section).
+    let extractFocus = 'full';
+    let extractDepth = 'standard';
+    try { extractFocus = localStorage.getItem('pareto-focus') || 'full'; extractDepth = localStorage.getItem('pareto-depth') || 'standard'; } catch (e) {}
+    function markChips(id, attr, value) {
+      document.querySelectorAll('#' + id + ' .chip').forEach(c => c.classList.toggle('active', c.dataset[attr] === value));
+    }
+    markChips('focus-chips', 'focus', extractFocus);
+    markChips('depth-chips', 'depth', extractDepth);
+    document.getElementById('focus-chips').addEventListener('click', (e) => {
+      const chip = e.target.closest ? e.target.closest('.chip') : null;
+      if (!chip) return;
+      extractFocus = chip.dataset.focus;
+      try { localStorage.setItem('pareto-focus', extractFocus); } catch (e2) {}
+      markChips('focus-chips', 'focus', extractFocus);
+      haptic();
+    });
+    document.getElementById('depth-chips').addEventListener('click', (e) => {
+      const chip = e.target.closest ? e.target.closest('.chip') : null;
+      if (!chip) return;
+      extractDepth = chip.dataset.depth;
+      try { localStorage.setItem('pareto-depth', extractDepth); } catch (e2) {}
+      markChips('depth-chips', 'depth', extractDepth);
+      haptic();
+    });
     const fileWordCounts = new Map(); // File -> wordCount (from probe)
     const clearQueueBtn = document.getElementById('clear-queue-btn');
     clearQueueBtn.addEventListener('click', () => {
@@ -3355,6 +3425,45 @@
       if (extractionQueue.length > 0) clearQueueBtn.style.display = 'inline-block';
       updateQueueStatus();
       return true;
+    }
+
+    // Global cull pass, reusable from a full extraction or "Re-cull" on a
+    // saved one. Groups candidate notes (~900 words) and re-ranks each
+    // group, feeding kept themes forward so duplicates across the book go.
+    // Returns heading-prefixed parts (so the reader stays paginated).
+    async function runCullPass(candidateParts, opts = {}) {
+      const cullGroups = [];
+      let curGroup = '';
+      for (const p of candidateParts) {
+        if (curGroup && countWords(curGroup) + countWords(p) > 900) { cullGroups.push(curGroup); curGroup = p; }
+        else curGroup = curGroup ? curGroup + '\n\n' + p : p;
+      }
+      if (curGroup) cullGroups.push(curGroup);
+      if (!cullGroups.length) return [];
+      const culledParts = [];
+      let priorThemes = '';
+      for (let g = 0; g < cullGroups.length; g++) {
+        if (opts.isCancelled && opts.isCancelled()) break;
+        if (opts.onProgress) opts.onProgress(g, cullGroups.length);
+        let best = '';
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const d = await postJson({ cullText: cullGroups[g], priorThemes }, opts.signal);
+            const t = d.text || '';
+            if (t.length > best.length) best = t;
+            if (!t.includes('_(truncated:')) break;
+          } catch (e) {
+            console.error('Cull group ' + (g + 1) + ' attempt ' + (attempt + 1) + ' failed:', e);
+            if (attempt === 1) break;
+          }
+        }
+        if (best) {
+          culledParts.push('### Part ' + (culledParts.length + 1) + '\n\n' + best);
+          priorThemes = (priorThemes + '\n' + best).slice(-3000);
+        }
+        if (opts.onPart) opts.onPart(culledParts.join('\n\n'));
+      }
+      return culledParts;
     }
 
     async function runExtraction(file, resume = null) {
@@ -3457,7 +3566,8 @@
           let lastErr = null;
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
-              const data = await postJson({ ...base, chunkIndex: idx }, ac.signal);
+              const data = await postJson({ ...base, chunkIndex: idx, focus: extractFocus, depth: extractDepth }, ac.signal);
+              if (data.model) lastExtractionModel = data.model;
               const text = data.text || '';
               if (text.length > bestText.length) bestText = text;
               if (!text.includes('_(truncated:')) break;
@@ -3503,7 +3613,8 @@
           for (const idx of failedIdxs) {
             if (isCancelled()) break;
             try {
-              const data = await postJson({ ...base, chunkIndex: idx }, ac.signal);
+              const data = await postJson({ ...base, chunkIndex: idx, focus: extractFocus, depth: extractDepth }, ac.signal);
+              if (data.model) lastExtractionModel = data.model;
               const text = data.text || '';
               if (text && !text.includes('_(skipped:')) {
                 parts[idx] = text;
@@ -3532,45 +3643,19 @@
         //    group sees the themes already kept, so duplicates across
         //    the book are dropped. Final text replaces the candidates.
         const candidateParts = parts.filter(p => !p.includes('_(skipped:'));
-        const cullGroups = [];
-        let curGroup = '';
-        for (const p of candidateParts) {
-          if (curGroup && countWords(curGroup) + countWords(p) > 900) { cullGroups.push(curGroup); curGroup = p; }
-          else curGroup = curGroup ? curGroup + '\n\n' + p : p;
-        }
-        if (curGroup) cullGroups.push(curGroup);
 
         setStep('vital', 'done');
-        if (cullGroups.length) {
-          const culledParts = [];
-          let priorThemes = '';
-          for (let g = 0; g < cullGroups.length; g++) {
-            if (isCancelled()) break;
-            progressBar.style.width = Math.round(85 + (g / cullGroups.length) * 15) + '%';
-            activeExtractionPercent = Math.round(85 + (g / cullGroups.length) * 15);
+        const culled = await runCullPass(candidateParts, {
+          signal: ac.signal,
+          isCancelled,
+          onProgress: (g, n) => {
+            progressBar.style.width = Math.round(85 + (g / n) * 15) + '%';
+            activeExtractionPercent = Math.round(85 + (g / n) * 15);
             updateExtractingCard();
-            setStep('distil', 'active', 'Pass ' + (g + 1) + ' of ' + cullGroups.length);
-            statusText.textContent = `Culling pass ${g + 1} of ${cullGroups.length}…`;
-            let best = '';
-            for (let attempt = 0; attempt < 2; attempt++) {
-              try {
-                const d = await postJson({ cullText: cullGroups[g], priorThemes }, ac.signal);
-                const t = d.text || '';
-                if (t.length > best.length) best = t;
-                if (!t.includes('_(truncated:')) break;
-              } catch (e) {
-                if (isCancelled()) break;
-                console.error('Cull group ' + (g + 1) + ' attempt ' + (attempt + 1) + ' failed:', e);
-                if (attempt === 1) break;
-              }
-            }
-            if (best) {
-              // Keep a section heading per culled group: without it the
-              // reader collapses the whole book into one endless page.
-              culledParts.push('### Part ' + (culledParts.length + 1) + '\n\n' + best);
-              priorThemes = (priorThemes + '\n' + best).slice(-3000);
-            }
-            const culledText = culledParts.join('\n\n');
+            setStep('distil', 'active', 'Pass ' + (g + 1) + ' of ' + n);
+            statusText.textContent = `Culling pass ${g + 1} of ${n}…`;
+          },
+          onPart: (culledText) => {
             renderReader(resultContent, culledText);
             resultView.classList.add('visible');
             const cw2 = countWords(culledText);
@@ -3578,8 +3663,8 @@
               ? `${cw2.toLocaleString()} words · ~${Math.round((cw2 / bookWords) * 1000) / 10}% of book (final cull)`
               : `${cw2.toLocaleString()} words (final cull)`;
           }
-          if (culledParts.length) { parts.length = 0; parts.push(...culledParts); }
-        }
+        });
+        if (culled.length) { parts.length = 0; parts.push(...culled); }
 
         // User cancelled during the cull pass: keep the partial result.
         if (isCancelled()) {
@@ -3600,7 +3685,7 @@
 
         await clearRunState();
         if (failedIdxs.length) {
-          lastRunRetry = { base, parts, total, name, genre, subtype, author, failed: failedIdxs.slice() };
+          lastRunRetry = { base, parts, total, name, genre, subtype, author, focus: extractFocus, depth: extractDepth, failed: failedIdxs.slice() };
           const retryBtn = document.getElementById('retry-failed-btn');
           retryBtn.textContent = 'Retry ' + failedIdxs.length + ' failed section(s)';
           retryBtn.style.display = 'inline-block';
@@ -3608,9 +3693,9 @@
 
         progressBar.style.width = '100%';
         const finalWords = countWords(parts.join('\n\n'));
-        statusText.textContent = bookWords
+        statusText.textContent = (bookWords
           ? `Extraction complete — ${finalWords.toLocaleString()} words (~${Math.round((finalWords / bookWords) * 1000) / 10}% of book).`
-          : 'Extraction complete!';
+          : 'Extraction complete!') + (lastExtractionModel ? ' · ' + lastExtractionModel : '');
         STEP_NAMES.forEach(s => setStep(s, 'done'));
         activeExtractionFilename = '';
         releaseWakeLock();
