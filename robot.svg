@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Pareto Brief robot</title>
+  <desc id="desc">A black-and-white robot icon for the Brief reading companion.</desc>
+  <rect width="512" height="512" rx="116" fill="#000"/>
+  <g transform="translate(64 64) scale(16)" fill="#fff">
+    <!-- Same robot silhouette used by the Brief bottom-navigation icon. -->
+    <path d="M12 2.2a1.2 1.2 0 0 1 1.2 1.2v1.2h3.7A4 4 0 0 1 21 8.6v6.7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8.6a4 4 0 0 1 4-4h3.7V3.4A1.2 1.2 0 0 1 12 2.2z"/>
+  </g>
+  <g transform="translate(64 64) scale(16)" fill="#000">
+    <circle cx="8.5" cy="12.3" r="1.5"/>
+    <circle cx="15.5" cy="12.3" r="1.5"/>
+    <path d="M9 16.2h6v1.2H9z" rx=".6"/>
+  </g>
+</svg>

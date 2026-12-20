@@ -2,8 +2,8 @@
 // API calls always go to the network; the shell, assets and fonts are
 // cached stale-while-revalidate so the app opens instantly and keeps
 // working offline (saved books live in IndexedDB, not here).
-const CACHE = 'pareto-shell-v4';
-const SHELL = ['/', '/index.html', '/logo.svg', '/icon-180.png', '/icon-512.png', '/manifest.json'];
+const CACHE = 'pareto-shell-v5';
+const SHELL = ['/', '/index.html', '/logo.svg', '/robot.svg', '/icon-180.png', '/icon-512.png', '/manifest.json'];
 const SHARE_CACHE = 'pareto-shared';
 
 self.addEventListener('install', (event) => {

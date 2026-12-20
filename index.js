@@ -13,6 +13,7 @@ const STATIC_ASSETS = {
   "/sw.js": ["sw.js", "application/javascript; charset=utf-8"],
   "/manifest.json": ["manifest.json", "application/manifest+json; charset=utf-8"],
   "/logo.svg": ["logo.svg", "image/svg+xml"],
+  "/robot.svg": ["robot.svg", "image/svg+xml"],
   "/icon-180.png": ["icon-180.png", "image/png"],
   "/icon-512.png": ["icon-512.png", "image/png"],
 };
