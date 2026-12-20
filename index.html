@@ -2420,6 +2420,13 @@
         onboardingModal.hidden = true;
       }
       document.body.style.overflow = '';
+      // Land in the app, never on the sign-in sheet: if the account sheet
+      // was open underneath the onboarding, close it.
+      if (document.getElementById('account-modal').classList.contains('active')) closeAccountSheet();
+      if (!document.querySelector('.view.active')) {
+        const libBtn = document.querySelector('.nav-item[data-target="view-library"]');
+        if (libBtn) libBtn.click();
+      }
       haptic('confirm');
     }
     function showOnboardingIfNeeded() {
