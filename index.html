@@ -1668,80 +1668,10 @@
       white-space: nowrap;
     }
 
-    /* ---------- iOS-style device chrome ---------- */
-    .status-chrome {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: calc(34px + var(--safe-area-top));
-      padding: var(--safe-area-top) 18px 0;
-      z-index: 160;
-      pointer-events: none;
-      color: rgba(255, 255, 255, 0.92);
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.54), transparent);
-    }
-    .status-content {
-      position: relative;
-      width: min(100%, 760px);
-      height: 28px;
-      margin: 0 auto;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.01em;
-      font-variant-numeric: tabular-nums;
-    }
-    .status-time { min-width: 42px; }
-    .status-right { display: flex; align-items: center; gap: 7px; }
-    .status-signal { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; }
-    .status-signal i { display: block; width: 2.5px; border-radius: 2px; background: currentColor; }
-    .status-signal i:nth-child(1) { height: 4px; opacity: 0.7; }
-    .status-signal i:nth-child(2) { height: 6px; opacity: 0.8; }
-    .status-signal i:nth-child(3) { height: 8px; opacity: 0.9; }
-    .status-signal i:nth-child(4) { height: 10px; }
-    .status-wifi { width: 14px; height: 10px; position: relative; overflow: hidden; }
-    .status-wifi::before,
-    .status-wifi::after { content: ''; position: absolute; left: 50%; border: 1.5px solid currentColor; border-color: currentColor transparent transparent; border-radius: 50%; transform: translateX(-50%); }
-    .status-wifi::before { top: -7px; width: 20px; height: 20px; }
-    .status-wifi::after { top: -3px; width: 11px; height: 11px; }
-    .status-battery { position: relative; width: 22px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; }
-    .status-battery::before { content: ''; position: absolute; left: 2px; top: 2px; bottom: 2px; width: 14px; border-radius: 1px; background: currentColor; }
-    .status-battery::after { content: ''; position: absolute; right: -3.5px; top: 3px; width: 2px; height: 4px; border-radius: 0 2px 2px 0; background: currentColor; }
-    .dynamic-island {
-      position: absolute;
-      top: calc(var(--safe-area-top) + 6px);
-      left: 50%;
-      width: 92px;
-      height: 25px;
-      border-radius: 999px;
-      background: #050505;
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      box-shadow: 0 1px 2px rgba(255, 255, 255, 0.08), 0 5px 14px rgba(0, 0, 0, 0.34);
-      transform: translateX(-50%);
-    }
-    @media (min-width: 700px) {
-      .status-chrome { padding-left: 24px; padding-right: 24px; }
-      .dynamic-island { width: 104px; height: 27px; }
-    }
 
   </style>
 </head>
 <body>
-
-  <div class="status-chrome" aria-hidden="true">
-    <div class="status-content">
-      <span class="status-time" id="status-time">9:41</span>
-      <span class="dynamic-island"></span>
-      <span class="status-right">
-        <span class="status-signal"><i></i><i></i><i></i><i></i></span>
-        <span class="status-wifi"></span>
-        <span class="status-battery"></span>
-      </span>
-    </div>
-  </div>
 
   <div class="network-banner" id="network-banner" role="status" aria-live="polite" hidden>
     <span class="network-dot" aria-hidden="true"></span>
@@ -2155,13 +2085,6 @@
     // Date eyebrow, e.g. "SUNDAY 20 DECEMBER".
     document.getElementById('today-label').textContent =
       new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
-    function updateStatusTime() {
-      const clock = document.getElementById('status-time');
-      if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    }
-    updateStatusTime();
-    setInterval(updateStatusTime, 30000);
-
     // File selection UI feedback
     const fileInput = document.getElementById('file');
     const fileLabel = document.getElementById('file-label');
