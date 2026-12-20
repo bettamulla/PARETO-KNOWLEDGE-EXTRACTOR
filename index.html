@@ -630,6 +630,18 @@
     .action-chip button.allow { background: var(--tint); color: #fff; }
     .prompt-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 10px; padding-bottom: 4px; touch-action: pan-x; }
     .prompt-chips[hidden] { display: none; }
+    /* Brief: pinned book context + saved preferences */
+    .pinned-row { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 4px; touch-action: pan-x; }
+    .pinned-row[hidden] { display: none; }
+    .pinned-row .chip { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pinned-row .chip.pinned { background: var(--tint-soft); color: var(--tint-text); }
+    /* Brief: recommendation card */
+    .rec-card { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .rec-cover { flex: none; width: 44px; height: 64px; border-radius: 3px 6px 6px 3px; background: linear-gradient(155deg, hsl(var(--h, 220) 52% 40%), hsl(calc(var(--h, 220) + 32) 58% 16%)); box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14); }
+    .rec-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .rec-title { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rec-meta { font-size: 0.75rem; color: var(--muted); }
+    .bubble-copy { display: block; margin-top: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.7rem; padding: 0; cursor: pointer; }
     .brief-input-row { display: flex; gap: 8px; align-items: center; margin-bottom: 1.5rem; }
     .brief-input-row .auth-input { margin-bottom: 0; flex: 1; }
     .brief-send { width: 44px; height: 44px; }
@@ -1781,6 +1793,7 @@
             <button class="btn-outline" id="copy-btn">Copy</button>
             <button class="btn-outline" id="share-btn">Share</button>
             <button class="btn-outline" id="download-btn">.md</button>
+            <button class="btn-outline" id="ask-brief-result">Brief</button>
           </div>
         </div>
         <p class="item-meta" id="result-meta" style="margin:-0.5rem 0 1rem 0;"></p>
@@ -1849,12 +1862,8 @@
         </div>
       </div>
       <div class="brief-chat" id="brief-chat"></div>
-      <div class="prompt-chips" id="prompt-chips">
-        <button type="button" class="chip">What should I read next?</button>
-        <button type="button" class="chip">Summarise what I've read</button>
-        <button type="button" class="chip">How does extraction work?</button>
-        <button type="button" class="chip">Find something similar</button>
-      </div>
+      <div class="pinned-row" id="pinned-row" hidden></div>
+      <div class="prompt-chips" id="prompt-chips"></div>
       <form class="brief-input-row" id="brief-form">
         <input class="auth-input" id="brief-input" placeholder="Ask Brief…" autocomplete="off" enterkeyhint="send">
         <button class="nav-search brief-send" type="submit" aria-label="Send">
@@ -1903,6 +1912,9 @@
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
         </button>
         <button type="button" class="font-btn" id="font-toggle" aria-label="Text settings">Aa</button>
+        <button type="button" class="font-btn" id="ask-brief-reader" aria-label="Ask Brief about this section">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 2.2a1.2 1.2 0 0 1 1.2 1.2v1.2h3.7A4 4 0 0 1 21 8.6v6.7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8.6a4 4 0 0 1 4-4h3.7V3.4A1.2 1.2 0 0 1 12 2.2zM8.5 10.8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
+        </button>
         <button class="close-modal" id="close-modal" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
       </div>
     </div>
@@ -2315,13 +2327,24 @@
       e.target.value = '';
     });
 
-    // How much the on-device library occupies (2 bytes per text char).
+    // How much the app occupies on this device. Prefers the browser's real
+    // estimate (IndexedDB + caches); the text-based sum is only a fallback,
+    // and no MB figure is shown when there is nothing to measure.
     function updateStorageUsage() {
-      const bytes = libraryCache.reduce((n, i) => n + (i.text ? i.text.length * 2 : 0), 0);
-      const text = libraryCache.length + ' saved · ~' + (bytes / (1024 * 1024)).toFixed(1) + ' MB on this device';
-      for (const id of ['storage-usage', 'home-storage']) {
-        const el = document.getElementById(id);
-        if (el) el.textContent = text;
+      const localBytes = libraryCache.reduce((n, i) => n + (i.text ? i.text.length * 2 : 0), 0);
+      const render = (bytes) => {
+        const text = libraryCache.length + ' saved'
+          + (libraryCache.length && bytes > 0 ? ' · ~' + (bytes / (1024 * 1024)).toFixed(1) + ' MB used by the app' : '');
+        for (const id of ['storage-usage', 'home-storage']) {
+          const el = document.getElementById(id);
+          if (el) el.textContent = text;
+        }
+      };
+      render(localBytes);
+      if (navigator.storage && navigator.storage.estimate) {
+        navigator.storage.estimate()
+          .then(est => { if (est && est.usage) render(est.usage); })
+          .catch(() => {});
       }
     }
 
@@ -3592,16 +3615,25 @@
       document.getElementById('extracting-meta').textContent = pct + '%';
     }
 
-    // Open a saved book by filename (used by Continue and Recent).
-    function openByFilename(filename) {
-      let idx = libraryView.findIndex(i => i.filename === filename);
+    // Open a saved book by filename (used by Continue, Recent and Brief).
+    // Accepts the full filename or the short title Brief uses ("Selling 101"
+    // for "Selling 101.epub"). Optional section index jumps within the book.
+    async function openByFilename(filename, section) {
+      const key = String(filename || '').toLowerCase();
+      const byName = (i) => i.filename === filename || shortTitle(i.filename).toLowerCase() === key;
+      let idx = libraryView.findIndex(byName);
       if (idx < 0) {
-        const local = loadLibrary().find(i => i.filename === filename);
+        const local = loadLibrary().find(byName);
         if (!local) return;
         libraryView.unshift({ ...local, source: 'device' });
         idx = 0;
       }
-      openReader(idx);
+      await openReader(idx);
+      if (section != null && modalContent._rawText) {
+        modalContent.dataset.section = String(section);
+        modalContent.dataset.follow = '0';
+        renderReader(modalContent, modalContent._rawText);
+      }
     }
 
     document.getElementById('continue-btn').addEventListener('click', () => {
@@ -3667,6 +3699,124 @@
       } catch (e) {}
     }
     loadBriefChat();
+
+    // ---- Brief v2 state: pinned context + remembered preferences ----
+    let briefPinned = []; // [{ title, text }] attached to follow-up questions
+    const PREFS_KEY = 'pareto-brief-prefs';
+
+    function loadBriefPrefs() {
+      try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || []; } catch (e) { return []; }
+    }
+    function saveBriefPrefs(prefs) {
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs.slice(0, 10))); } catch (e) {}
+    }
+    function addBriefPref(text) {
+      const t = String(text || '').trim().slice(0, 200);
+      if (!t) return;
+      saveBriefPrefs([t, ...loadBriefPrefs().filter(p => p !== t)]);
+      renderBriefPinned();
+    }
+
+    function renderBriefPinned() {
+      const el = document.getElementById('pinned-row');
+      if (!el) return;
+      const prefs = loadBriefPrefs();
+      el.innerHTML = [
+        ...briefPinned.map((p, i) => `<button type="button" class="chip pinned" data-unpin="${i}" aria-label="Remove pinned context">${escapeHtml(p.title)} ×</button>`),
+        ...prefs.map((p, i) => `<button type="button" class="chip" data-unpref="${i}" aria-label="Forget preference">${escapeHtml(p)} ×</button>`)
+      ].join('');
+      el.hidden = el.innerHTML === '';
+    }
+
+    document.getElementById('pinned-row').addEventListener('click', (e) => {
+      if (!e.target.closest) return;
+      const un = e.target.closest('[data-unpin]');
+      if (un) { briefPinned.splice(Number(un.dataset.unpin), 1); renderBriefPinned(); return; }
+      const up = e.target.closest('[data-unpref]');
+      if (up) {
+        const prefs = loadBriefPrefs();
+        prefs.splice(Number(up.dataset.unpref), 1);
+        saveBriefPrefs(prefs);
+        renderBriefPinned();
+      }
+    });
+
+    // Keyword scoring over the library (title, author, text) for semantic-ish
+    // search and cross-book synthesis without embeddings.
+    function scoreBooks(query) {
+      const terms = [...new Set((String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []))];
+      if (!terms.length) return [];
+      return libraryCache.map(i => {
+        const hay = (i.filename + ' ' + (i.author || '') + ' ' + (i.text || '')).toLowerCase();
+        let hits = 0;
+        for (const t of terms) hits += hay.split(t).length - 1;
+        return { item: i, hits };
+      }).filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits).slice(0, 5);
+    }
+
+    function excerptAround(text, terms, max = 2500) {
+      const s = String(text || '');
+      if (s.length <= max) return s;
+      const lower = s.toLowerCase();
+      let at = -1;
+      for (const t of terms) { const i = lower.indexOf(t); if (i >= 0 && (at < 0 || i < at)) at = i; }
+      if (at < 0) return s.slice(0, max);
+      const start = Math.max(0, at - Math.floor(max / 3));
+      return s.slice(start, start + max);
+    }
+
+    async function getBookText(item) {
+      let text = (loadLibrary().find(i => i.filename === item.filename) || {}).text || item.text || '';
+      if (!text) {
+        try {
+          const resp = await fetch('/api/library?filename=' + encodeURIComponent(item.filename), { headers: authHeaders() });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.item) text = data.item.text || '';
+        } catch (e) {}
+      }
+      return text;
+    }
+
+    // Reference text for this message: pinned context, any library books named
+    // in it, and (for "what do my books say about X") matched excerpts.
+    async function collectAttachments(message) {
+      const attached = briefPinned.map(p => ({ title: p.title, text: p.text }));
+      const lower = String(message || '').toLowerCase();
+      const named = libraryCache.filter(i => lower.includes(shortTitle(i.filename).toLowerCase())).slice(0, 2);
+      for (const book of named) {
+        const title = shortTitle(book.filename);
+        if (attached.some(a => a.title === title)) continue;
+        const text = await getBookText(book);
+        if (text) attached.push({ title, text: text.slice(0, 12000) });
+      }
+      if (/what do my (books|library)|across my (books|library)|summari[sz]e my (books|library)/i.test(lower)) {
+        const terms = (lower.match(/[a-z0-9]{3,}/g) || []);
+        for (const { item } of scoreBooks(message).slice(0, 3)) {
+          const title = shortTitle(item.filename);
+          if (attached.some(a => a.title === title)) continue;
+          const text = await getBookText(item);
+          if (text) attached.push({ title, text: excerptAround(text, terms) });
+        }
+      }
+      return attached.slice(0, 3);
+    }
+
+    function buildBriefContext() {
+      return {
+        books: libraryCache.slice(0, 40).map(i => ({
+          title: shortTitle(i.filename),
+          genre: genreLabel(i.genre, i.subtype),
+          read: Number(i.readPosition) || 0,
+          sections: Number(i.chunks) || 0,
+          lastReadAt: Number(i.lastReadAt) || 0,
+          excerpt: String(i.text || '').replace(/^###.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120),
+          bookmarks: Array.isArray(i.bookmarks) ? i.bookmarks.length : 0
+        })),
+        prefs: loadBriefPrefs(),
+        attached: [],
+        candidates: []
+      };
+    }
 
     function briefRow(i) {
       const total = Number(i.chunks) || 0;
@@ -3751,6 +3901,7 @@
       fill('brief-recent', recent.map(briefRow), 'Nothing read yet.');
       fill('brief-most', most.map(briefRow), 'No progress yet.');
       fill('brief-similar', similar.map(similarBriefRow), items.length < 2 ? 'Extract another book to find a match.' : 'No close matches in your library yet.');
+      renderBriefPinned();
       renderBriefChat();
     }
 
@@ -3758,23 +3909,54 @@
       open: (a) => 'Open ' + a.filename,
       filter: (a) => 'Filter library: ' + a.status,
       tab: (a) => 'Go to ' + a.target,
-      suggest: () => 'Get book suggestions'
+      suggest: () => 'Get book suggestions',
+      search: (a) => 'Search library: ' + a.query,
+      remember: (a) => 'Remember: ' + a.text
     };
+
+    // Context-aware chips, always visible (never a one-off prompt).
+    function briefChipSet() {
+      const last = [...briefMessages].reverse().find(m => m.role === 'ai' && !m.typing);
+      if (!briefMessages.length) return ['What should I read next?', 'Find something similar', 'How does extraction work?'];
+      if (last && last.action && last.action.type === 'open') return ['Why this one?', 'Something shorter', 'Open it'];
+      if (last && last.action && last.action.type === 'search') return ['Anything in my library?', 'Another genre', 'Plan my week'];
+      return ['What should I read next?', 'Plan my week', 'Compare two books', 'Find the book about…'];
+    }
+    function renderBriefChips() {
+      const el = document.getElementById('prompt-chips');
+      if (!el) return;
+      el.hidden = false;
+      el.innerHTML = briefChipSet().map(t => `<button type="button" class="chip">${escapeHtml(t)}</button>`).join('');
+    }
 
     function renderBriefChat() {
       const chat = document.getElementById('brief-chat');
       if (!chat) return;
       chat.innerHTML = briefMessages.length
         ? briefMessages.map((m, i) => {
-            const action = m.action && m.role === 'ai'
-              ? `<div class="action-chip"><span>${escapeHtml((ACTION_LABELS[m.action.type] || (() => m.action.type))(m.action))}?</span><button type="button" class="allow" data-allow="${i}">Allow</button><button type="button" data-dismiss="${i}">Dismiss</button></div>`
-              : '';
+            let extra = '';
+            if (m.action && m.role === 'ai') {
+              if (m.action.type === 'open') {
+                const item = libraryCache.find(x => shortTitle(x.filename) === m.action.filename) || {};
+                const total = Number(item.chunks) || 0;
+                const pos = Number(item.readPosition) || 0;
+                const pct = total ? Math.min(100, Math.round((pos / total) * 100)) : 0;
+                extra = `<div class="rec-card">
+                  <span class="rec-cover" style="--h:${coverHue(item.filename || m.action.filename)}"></span>
+                  <span class="rec-info"><span class="rec-title">${escapeHtml(m.action.filename)}</span><span class="rec-meta">${total ? pct + '% · section ' + pos + ' of ' + total : 'Not started'}</span></span>
+                  <button type="button" class="resume-btn" data-allow="${i}">Open</button>
+                  <button type="button" class="font-btn" data-dismiss="${i}" aria-label="Dismiss">×</button>
+                </div>`;
+              } else {
+                extra = `<div class="action-chip"><span>${escapeHtml((ACTION_LABELS[m.action.type] || (() => m.action.type))(m.action))}?</span><button type="button" class="allow" data-allow="${i}">Allow</button><button type="button" data-dismiss="${i}">Dismiss</button></div>`;
+              }
+            }
             const body = m.typing ? 'Brief is thinking…' : escapeHtml(m.fresh ? '' : m.text);
-            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${action}</div>`;
+            const copy = m.role === 'ai' && !m.typing && !m.fresh ? `<button type="button" class="bubble-copy" data-copy="${i}">Copy</button>` : '';
+            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${copy}${extra}</div>`;
           }).join('')
         : '<div class="bubble ai">Hey, I\'m Brief. I live in this tool: ask me about your library, what you\'ve read, or what to extract next.</div>';
-      const chips = document.getElementById('prompt-chips');
-      if (chips) chips.hidden = briefMessages.length > 0;
+      renderBriefChips();
     }
 
     // Reveal a reply progressively (the API itself is buffered).
@@ -3797,7 +3979,7 @@
         const btn = document.querySelector('.nav-item[data-target="' + target + '"]');
         if (btn) btn.click();
       };
-      if (action.type === 'open') openByFilename(action.filename);
+      if (action.type === 'open') openByFilename(action.filename, action.section);
       else if (action.type === 'filter') {
         navTo('view-library');
         libraryStatusFilter = action.status;
@@ -3808,6 +3990,14 @@
         navTo('view-home');
         const btn = document.getElementById('suggest-btn');
         if (btn && btn.style.display !== 'none') btn.click();
+      } else if (action.type === 'search') {
+        navTo('view-library');
+        libraryFilter = String(action.query).toLowerCase();
+        const s = document.getElementById('library-search');
+        if (s) s.value = action.query;
+        paintLibrary();
+      } else if (action.type === 'remember') {
+        addBriefPref(action.text);
       }
       haptic();
     }
@@ -3824,6 +4014,17 @@
 
     document.getElementById('brief-chat').addEventListener('click', (e) => {
       if (!e.target.closest) return;
+      const cp = e.target.closest('[data-copy]');
+      if (cp) {
+        const m = briefMessages[Number(cp.dataset.copy)];
+        if (m && navigator.clipboard) {
+          navigator.clipboard.writeText(m.text).then(() => {
+            cp.textContent = 'Copied!';
+            setTimeout(() => { cp.textContent = 'Copy'; }, 1500);
+          }).catch(() => {});
+        }
+        return;
+      }
       const allow = e.target.closest('[data-allow]');
       if (allow) {
         const m = briefMessages[Number(allow.dataset.allow)];
@@ -3855,21 +4056,23 @@
       const message = input.value.trim();
       if (!message) return;
       input.value = '';
+      // History before this message; the server folds it into the prompt.
+      const history = briefMessages.filter(m => !m.typing).slice(-6).map(m => ({ role: m.role, text: m.text }));
       briefMessages.push({ role: 'user', text: message });
       briefMessages.push({ role: 'ai', text: '', typing: true });
       renderBriefChat();
-      const books = libraryCache.map(i => ({
-        title: shortTitle(i.filename),
-        genre: genreLabel(i.genre, i.subtype),
-        read: Number(i.readPosition) || 0,
-        sections: Number(i.chunks) || 0,
-        lastReadAt: Number(i.lastReadAt) || 0
+      const context = buildBriefContext();
+      context.candidates = scoreBooks(message).map(({ item, hits }) => ({
+        title: shortTitle(item.filename),
+        hits,
+        excerpt: String(item.text || '').replace(/\s+/g, ' ').slice(0, 180)
       }));
+      context.attached = await collectAttachments(message);
       try {
         const resp = await fetch('/api/extract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ brief: true, message, context: { books: books.slice(0, 30) } })
+          body: JSON.stringify({ brief: true, message, history, context })
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
@@ -3890,6 +4093,31 @@
       }
       saveBriefChat();
       renderBriefChat();
+    });
+
+    // Reader -> Brief hand-off: pin the current section and switch tabs.
+    document.getElementById('ask-brief-reader').addEventListener('click', () => {
+      const idx = parseInt(modalContent.dataset.section || '0', 10) || 0;
+      const sections = splitSections(modalContent._rawText || '');
+      const s = sections[idx] || { title: 'Section', body: '' };
+      const title = shortTitle(currentReaderFilename);
+      briefPinned = [{ title: title + ' · section ' + (idx + 1), text: (s.title + '\n' + s.body).slice(0, 12000) }];
+      closeReaderModal();
+      const briefBtn = document.querySelector('.nav-item[data-target="view-brief"]');
+      if (briefBtn) briefBtn.click();
+      const input = document.getElementById('brief-input');
+      if (input) { input.placeholder = 'Ask about ' + title + ' · section ' + (idx + 1) + '…'; input.focus(); }
+      renderBriefPinned();
+    });
+
+    // Extract result -> Brief hand-off.
+    document.getElementById('ask-brief-result').addEventListener('click', () => {
+      const text = currentResultText();
+      if (!text) return;
+      briefPinned = [{ title: 'Last extraction', text: text.slice(0, 12000) }];
+      const briefBtn = document.querySelector('.nav-item[data-target="view-brief"]');
+      if (briefBtn) briefBtn.click();
+      renderBriefPinned();
     });
 
     // ---- For you: AI recommendations (online, cached per library) ----
