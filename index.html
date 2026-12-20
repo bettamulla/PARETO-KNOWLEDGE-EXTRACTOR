@@ -96,6 +96,8 @@
 
     ::selection { background: rgba(10, 132, 255, 0.45); color: #fff; }
     :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+    /* No focus ring on pointer/touch taps of buttons (kept for form fields). */
+    button:focus, button:active, .cover:focus, .chip:focus { outline: none; }
 
     h1, h2, h3, h4, p, li, .reader-container, .reader-container * { overflow-wrap: break-word; }
     button, .btn-outline, .nav-item, .auth-input { touch-action: manipulation; }
@@ -209,13 +211,7 @@
       gap: 2px;
       padding: 5px;
       border-radius: 999px;
-      background: rgba(38, 38, 40, 0.55);
-      -webkit-backdrop-filter: blur(30px) saturate(190%);
-      backdrop-filter: blur(30px) saturate(190%);
-      box-shadow:
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
-        0 0 0 0.5px rgba(255, 255, 255, 0.12),
-        0 14px 36px rgba(0, 0, 0, 0.65);
+      background: transparent;
     }
     .nav-search {
       flex: none;
@@ -275,8 +271,7 @@
     .nav-item:active { transform: scale(0.96); }
     .nav-item.active {
       color: var(--tint);
-      background: rgba(120, 120, 128, 0.32);
-      box-shadow: var(--glass-edge);
+      background: transparent;
     }
 
     .nav-icon {
