@@ -3887,6 +3887,7 @@
           sections: Number(i.chunks) || 0,
           lastReadAt: Number(i.lastReadAt) || 0,
           excerpt: String(i.text || '').replace(/^###.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120),
+          gist: briefGist(i),
           bookmarks: Array.isArray(i.bookmarks) ? i.bookmarks.length : 0
         })),
         prefs: loadBriefPrefs(),
@@ -3910,6 +3911,68 @@
         seen.add(key);
         return true;
       });
+    }
+
+    // ---- Brief retrieval: Brief reasons over the user's real extracts ----
+    const BRIEF_STOP = new Set('the and for are but not you your with this that what how why who can will would should could from have has had was were about into than then them they their there here more most some any all one two get got make like want need find tell give show please book books read reading next something similar looking very just also does did doing been being which when where whose'.split(' '));
+    const briefSecCache = new Map();
+    function briefSections(item) {
+      const text = String(item && item.text || '');
+      if (!text) return [];
+      const key = item.filename + '|' + text.length;
+      if (briefSecCache.has(key)) return briefSecCache.get(key);
+      const secs = text.split(/^###\s+/m).slice(1).map(b => {
+        const nl = b.indexOf('\n');
+        const label = (nl < 0 ? b : b.slice(0, nl)).trim();
+        const body = (nl < 0 ? '' : b.slice(nl + 1)).trim();
+        return { label, text: body, low: (label + ' ' + body).toLowerCase() };
+      }).filter(x => x.text && !/^_\(/.test(x.text));
+      briefSecCache.set(key, secs);
+      return secs;
+    }
+    function briefGist(item) {
+      const secs = briefSections(item);
+      if (!secs.length) return '';
+      const picks = [0, 0.34, 0.67, 0.95].map(f => secs[Math.min(secs.length - 1, Math.floor(f * secs.length))]);
+      const seen = new Set();
+      const bits = [];
+      for (const sec of picks) {
+        if (!sec || seen.has(sec)) continue;
+        seen.add(sec);
+        const line = sec.text.split('\n').map(l => l.replace(/^[\s>*\-•\d.)]+/, '').replace(/[*_`]/g, '').trim()).find(l => l.length > 25);
+        if (line) bits.push(line.slice(0, 120));
+      }
+      return bits.join(' | ');
+    }
+    function briefPassages(query, k = 5) {
+      const terms = [...new Set((String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !BRIEF_STOP.has(t)))];
+      if (!terms.length) return [];
+      const docs = [];
+      for (const item of briefLibraryPool()) for (const sec of briefSections(item)) docs.push({ item, sec });
+      if (!docs.length) return [];
+      const N = docs.length;
+      const df = {};
+      for (const t of terms) df[t] = docs.reduce((n, d) => n + (d.sec.low.includes(t) ? 1 : 0), 0);
+      const scored = docs.map(d => {
+        let sc = 0;
+        for (const t of terms) {
+          if (!df[t]) continue;
+          const tf = d.sec.low.split(t).length - 1;
+          if (tf) sc += Math.log(1 + N / df[t]) * (1 + Math.log(tf));
+        }
+        const title = shortTitle(d.item.filename).toLowerCase();
+        for (const t of terms) if (title.includes(t)) sc += 1.5;
+        return { d, sc };
+      }).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc);
+      const out = [], per = {};
+      for (const { d } of scored) {
+        const key = d.item.filename;
+        if ((per[key] || 0) >= 2) continue;
+        per[key] = (per[key] || 0) + 1;
+        out.push({ title: shortTitle(d.item.filename), section: d.sec.label, text: d.sec.text.slice(0, 850) });
+        if (out.length >= k) break;
+      }
+      return out;
     }
 
     function briefTokens(value) {
@@ -4207,6 +4270,10 @@
       // books instead of claiming an empty library.
       if (!briefLibraryPool().length) { try { await renderLibrary(); } catch (e) {} }
       const context = buildBriefContext();
+      // Short follow-ups ("why?", "another one") inherit the previous topic.
+      const priorUser = history.filter(m => m.role === 'user').slice(-2).map(m => m.text).join(' ');
+      const meaningful = (message.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !BRIEF_STOP.has(t));
+      context.passages = briefPassages(meaningful.length < 3 ? message + ' ' + priorUser : message);
       context.candidates = scoreBooks(message).map(({ item, hits }) => ({
         title: shortTitle(item.filename),
         hits,
