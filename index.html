@@ -4476,12 +4476,68 @@
         const resp = await fetch('/api/extract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ brief: true, message, history, context, images })
+          // Images need the buffered vision path; text can stream.
+          body: JSON.stringify({ brief: true, message, history, context, images, stream: images.length ? false : true })
         });
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error(errData.error || ('HTTP ' + resp.status));
+        }
+        const cites = (context.passages || []).map(p => ({ title: p.title, section: p.section }));
+        const ctype = (resp.headers && resp.headers.get('content-type')) || '';
+        if (ctype.includes('text/event-stream') && resp.body && resp.body.getReader) {
+          // Real streaming: deltas render as they arrive; the meta event
+          // supplies the cleaned reply, action and model at the end.
+          briefMessages.pop(); // typing indicator
+          const entry = { role: 'ai', text: '', fresh: false, cites };
+          briefMessages.push(entry);
+          renderBriefChat();
+          const bubbles = document.querySelectorAll('#brief-chat .bubble.ai');
+          const bubble = bubbles[bubbles.length - 1];
+          const chatEl = document.getElementById('brief-chat');
+          const reader = resp.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '', meta = null;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let sep;
+            while ((sep = buf.indexOf('\n\n')) >= 0) {
+              const evt = buf.slice(0, sep);
+              buf = buf.slice(sep + 2);
+              let data = '';
+              let isMeta = false;
+              for (const line of evt.split('\n')) {
+                if (line.startsWith('event: meta')) isMeta = true;
+                if (line.startsWith('data:')) data += line.slice(5).trim();
+              }
+              if (!data) continue;
+              try {
+                const j = JSON.parse(data);
+                if (isMeta) meta = j;
+                else if (j.delta) {
+                  entry.text += j.delta;
+                  if (bubble) bubble.textContent = entry.text;
+                  if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
+                }
+              } catch (e) { /* partial event */ }
+            }
+          }
+          if (meta) {
+            entry.text = meta.reply || entry.text;
+            entry.action = meta.action || null;
+            entry.model = meta.model || '';
+          }
+          if (!entry.text) entry.text = 'No reply.';
+          saveBriefChat();
+          renderBriefChat();
+          return;
+        }
+        // Buffered fallback (images, or a proxy that buffered the stream).
         const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
         briefMessages.pop(); // typing indicator
-        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true, model: data.model || '', cites: (context.passages || []).map(p => ({ title: p.title, section: p.section })) };
+        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true, model: data.model || '', cites };
         briefMessages.push(entry);
         saveBriefChat();
         renderBriefChat();

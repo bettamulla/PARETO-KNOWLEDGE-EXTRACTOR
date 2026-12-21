@@ -505,6 +505,154 @@ async function callBrief(systemPrompt, userContent, maxTokens, models) {
   throw lastErr || httpError(504, "Brief could not get an answer in time");
 }
 
+// Shared by the buffered and streamed Brief paths: pull the ACTION line out
+// of a raw reply and validate it against the library.
+function parseBriefAction(raw, books) {
+  const am = String(raw).match(/ACTION:\s*(\{[\s\S]*?\})\s*$/);
+  if (!am) return { reply: String(raw), action: null };
+  const reply = String(raw).slice(0, am.index).trim();
+  let action = null;
+  try {
+    const a = JSON.parse(am[1]);
+    const known = new Map(books.map((b) => [b.title.toLowerCase(), b]));
+    if (a.type === "open" && known.has(String(a.filename || "").toLowerCase())) {
+      const book = known.get(String(a.filename).toLowerCase());
+      action = { type: "open", filename: book.title };
+      const sec = Math.trunc(Number(a.section));
+      if (Number.isFinite(sec) && sec >= 0 && (!book.sections || sec < book.sections)) action.section = sec;
+    } else if (a.type === "filter" && ["all", "extracting", "progress", "finished"].includes(a.status)) {
+      action = { type: "filter", status: a.status };
+    } else if (a.type === "tab" && ["library", "home", "extract", "brief"].includes(a.target)) {
+      action = { type: "tab", target: a.target };
+    } else if (a.type === "suggest") {
+      action = { type: "suggest" };
+    } else if (a.type === "search" && String(a.query || "").trim()) {
+      action = { type: "search", query: String(a.query).slice(0, 120) };
+    } else if (a.type === "remember" && String(a.text || "").trim()) {
+      action = { type: "remember", text: String(a.text).slice(0, 200) };
+    } else if (a.type === "commit" && String(a.text || "").trim()) {
+      action = { type: "commit", text: String(a.text).slice(0, 300), days: Math.max(1, Math.min(60, Math.trunc(Number(a.days)) || 10)) };
+    }
+  } catch (e) { action = null; }
+  return { reply, action };
+}
+
+// Safety net: plain text only, and drop any leading scope disclaimer.
+function cleanBriefReply(reply) {
+  return String(reply)
+    .replace(/^\s*I only help with[^.\n]*\.\s*/i, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1$2")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/`/g, "")
+    .trim() || "I couldn't form an answer to that. Try rephrasing it.";
+}
+
+// Stream a Brief reply as SSE.  thinking blocks are filtered so private
+// reasoning never reaches the UI; the final `meta` event carries the
+// cleaned reply, the parsed action and the model.
+async function streamBriefReply(res, systemPrompt, userContent, books, models) {
+  const apiKey = process.env.NVIDIA_API_KEY;
+  if (!apiKey) throw httpError(500, "NVIDIA_API_KEY not set in Vercel environment variables");
+  const chain = models || [...new Set([...BRIEF_MODELS, ...MODEL_CANDIDATES])];
+  let lastErr = null;
+  for (const model of chain) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: "Bearer " + apiKey },
+        body: JSON.stringify({
+          model,
+          stream: true,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userContent },
+          ],
+          temperature: 0.4,
+          max_tokens: 1800,
+          ...modelExtras(model),
+        }),
+      });
+      if (!response.ok) {
+        const t = await response.text();
+        lastErr = httpError(response.status, "NVIDIA API error " + response.status + ": " + t.slice(0, 200));
+        if (response.status === 401 || response.status === 403) throw lastErr;
+        continue; // 404/410/429/5xx: try the next model
+      }
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "", full = "", hold = "", inThink = false;
+      const emit = (text) => {
+        hold += text;
+        let out = "";
+        for (;;) {
+          if (inThink) {
+            const end = hold.search(/<\/think>|<\/reasoning>/i);
+            if (end < 0) {
+              hold = hold.slice(Math.max(0, hold.length - 16)); // keep a split tag's tail
+              return;
+            }
+            hold = hold.slice(hold.indexOf(">", end) + 1);
+            inThink = false;
+          } else {
+            const open = hold.search(/ thinking|<reasoning>/i);
+            if (open < 0) {
+              const keep = 12;
+              if (hold.length > keep) { out += hold.slice(0, hold.length - keep); hold = hold.slice(-keep); }
+              break;
+            }
+            out += hold.slice(0, open);
+            hold = hold.slice(hold.indexOf(">", open) + 1);
+            inThink = true;
+          }
+        }
+        if (out) res.write("data: " + JSON.stringify({ delta: out }) + "\n\n");
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const j = JSON.parse(payload);
+            const ch = j.choices && j.choices[0];
+            const delta = ch && ch.delta && ch.delta.content;
+            if (typeof delta === "string" && delta) { full += delta; emit(delta); }
+          } catch (e) { /* partial SSE line */ }
+        }
+      }
+      if (!inThink && hold) {
+        const tail = hold.replace(/<\/?think>/gi, "");
+        if (tail) res.write("data: " + JSON.stringify({ delta: tail }) + "\n\n");
+      }
+      const parsed = parseBriefAction(full, books);
+      res.write("event: meta\ndata: " + JSON.stringify({ reply: cleanBriefReply(parsed.reply), action: parsed.action, model }) + "\n\n");
+      res.end();
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (e.status === 401 || e.status === 403) throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr || httpError(504, "Brief could not get an answer in time");
+}
+
 async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens, rawUser = false, modelsOverride = null) {
   let lastErr = null;
   for (const model of (modelsOverride || modelChain())) {
@@ -1132,6 +1280,10 @@ Use "remember" when the user states a lasting preference or a goal (e.g. "I want
         const userContent = (history.length
           ? "Conversation so far:\n" + history.map((h) => h.role + ": " + h.text).join("\n") + "\n\n"
           : "") + message;
+        // Streaming mode: same prompt, SSE out (private reasoning filtered).
+        if (bodyObj.stream === true) {
+          return streamBriefReply(res, briefSystem, userContent, books, modelOverride ? [modelOverride] : undefined);
+        }
         let rawReply, answeredBy = "";
         if (images.length) {
           const visionModels = [process.env.NVIDIA_VISION_MODEL, "google/gemma-3-27b-it", "google/gemma-3-12b-it", "google/gemma-3-4b-it"].filter(Boolean);
@@ -1142,43 +1294,9 @@ Use "remember" when the user states a lasting preference or a goal (e.g. "I want
           const r = await callBrief(briefSystem, userContent, 1800, modelOverride ? [modelOverride] : undefined);
           rawReply = r.text; answeredBy = r.model;
         }
-        let reply = rawReply;
-        let action = null;
-        const actionMatch = rawReply.match(/ACTION:\s*(\{[\s\S]*?\})\s*$/);
-        if (actionMatch) {
-          reply = rawReply.slice(0, actionMatch.index).trim();
-          try {
-            const a = JSON.parse(actionMatch[1]);
-            const known = new Map(books.map((b) => [b.title.toLowerCase(), b]));
-            if (a.type === "open" && known.has(String(a.filename || "").toLowerCase())) {
-              const book = known.get(String(a.filename).toLowerCase());
-              action = { type: "open", filename: book.title };
-              const sec = Math.trunc(Number(a.section));
-              if (Number.isFinite(sec) && sec >= 0 && (!book.sections || sec < book.sections)) action.section = sec;
-            } else if (a.type === "filter" && ["all", "extracting", "progress", "finished"].includes(a.status)) {
-              action = { type: "filter", status: a.status };
-            } else if (a.type === "tab" && ["library", "home", "extract", "brief"].includes(a.target)) {
-              action = { type: "tab", target: a.target };
-            } else if (a.type === "suggest") {
-              action = { type: "suggest" };
-            } else if (a.type === "search" && String(a.query || "").trim()) {
-              action = { type: "search", query: String(a.query).slice(0, 120) };
-            } else if (a.type === "remember" && String(a.text || "").trim()) {
-              action = { type: "remember", text: String(a.text).slice(0, 200) };
-            } else if (a.type === "commit" && String(a.text || "").trim()) {
-              action = { type: "commit", text: String(a.text).slice(0, 300), days: Math.max(1, Math.min(60, Math.trunc(Number(a.days)) || 10)) };
-            }
-          } catch (e) { action = null; }
-        }
-        // Safety net: plain text only, and drop any leading scope disclaimer.
-        reply = reply
-          .replace(/^\s*I only help with[^.\n]*\.\s*/i, "")
-          .replace(/\*\*([^*]+)\*\*/g, "$1")
-          .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1$2")
-          .replace(/^#{1,6}\s+/gm, "")
-          .replace(/`/g, "")
-          .trim() || "I couldn't form an answer to that. Try rephrasing it.";
-        send(res, 200, { brief: true, reply, action, model: answeredBy });
+        const parsed = parseBriefAction(rawReply, books);
+        const reply = cleanBriefReply(parsed.reply);
+        send(res, 200, { brief: true, reply, action: parsed.action, model: answeredBy });
         return;
       }
       // Not a suggestion request: hand the parsed body to the upload path.
@@ -1483,6 +1601,10 @@ Rules: dense and plain, no filler, no headings beyond the labels above. Section 
 
   } catch (err) {
     console.error("Extract error:", err);
+    if (res.headersSent) {
+      try { res.end(); } catch (e) {}
+      return;
+    }
     if (err.status) {
       send(res, err.status, { error: err.message });
     } else {
