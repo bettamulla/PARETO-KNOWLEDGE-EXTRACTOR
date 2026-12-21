@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS extractions (
   word_count INTEGER,
   chunks     INTEGER,
   read_position INTEGER DEFAULT 0,
+  brief_meta TEXT,             -- JSON: { synthesis, concepts } for Brief
   text       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS extractions (
 ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID;
 ALTER TABLE extractions ADD COLUMN IF NOT EXISTS read_position INTEGER DEFAULT 0;
 ALTER TABLE extractions ADD COLUMN IF NOT EXISTS author TEXT;
+ALTER TABLE extractions ADD COLUMN IF NOT EXISTS brief_meta TEXT;
 
 DO $$
 BEGIN

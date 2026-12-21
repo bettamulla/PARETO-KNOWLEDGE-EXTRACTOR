@@ -69,6 +69,19 @@ async function readJsonUpload(req) {
   }
   const b64 = String(obj.contentBase64 || obj.fileBase64 || "").replace(/\s+/g, "");
   if (!b64) {
+    // Book-level synthesis: all culled notes in, one synthesis out.
+    if (obj.synthesize === true && typeof obj.text === "string" && obj.text.trim()) {
+      if (obj.text.length > 200000) throw httpError(413, "text too large");
+      return {
+        name: obj.title || obj.filename || "book synthesis",
+        data: Buffer.alloc(0),
+        probe: false,
+        chunkIndex: undefined,
+        cullText: undefined,
+        priorThemes: "",
+        synthesizeText: obj.text,
+      };
+    }
     // Second-pass cull requests carry candidate notes directly (no file).
     if (typeof obj.cullText === "string" && obj.cullText.trim()) {
       if (obj.cullText.length > 200000) throw httpError(413, "cullText too large");
@@ -787,6 +800,7 @@ function ensureLibraryTable() {
       await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS user_id UUID`);
       await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS read_position INTEGER DEFAULT 0`);
       await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS author TEXT`);
+      await dbQuery(`ALTER TABLE extractions ADD COLUMN IF NOT EXISTS brief_meta TEXT`);
       await dbQuery(`
         DO $$
         BEGIN
@@ -843,12 +857,12 @@ async function handleLibrary(req, res, url) {
     if (req.method === "GET") {
       const filename = url.searchParams.get("filename") || url.searchParams.get("file");
       if (filename) {
-        const rows = await dbQuery("SELECT filename, author, genre, subtype, word_count, chunks, read_position, text, created_at, updated_at FROM extractions WHERE user_id = $1 AND filename = $2", [userId, filename]);
+        const rows = await dbQuery("SELECT filename, author, genre, subtype, word_count, chunks, read_position, brief_meta, text, created_at, updated_at FROM extractions WHERE user_id = $1 AND filename = $2", [userId, filename]);
         if (!rows.length) { send(res, 404, { error: "Not found in library: " + filename }); return; }
         send(res, 200, { item: rows[0] });
         return;
       }
-      const rows = await dbQuery("SELECT filename, author, genre, subtype, word_count, chunks, read_position, created_at, updated_at FROM extractions WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 50", [userId]);
+      const rows = await dbQuery("SELECT filename, author, genre, subtype, word_count, chunks, read_position, brief_meta, created_at, updated_at FROM extractions WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 50", [userId]);
       send(res, 200, { items: rows });
       return;
     }
@@ -866,17 +880,19 @@ async function handleLibrary(req, res, url) {
       const wordCount = Number.isFinite(Number(body.wordCount)) && body.wordCount != null ? Math.trunc(Number(body.wordCount)) : null;
       const chunkCount = Number.isFinite(Number(body.chunks)) && body.chunks != null ? Math.trunc(Number(body.chunks)) : null;
       const readPosition = Number.isFinite(Number(body.readPosition)) && body.readPosition != null ? Math.trunc(Number(body.readPosition)) : 0;
+      const briefMeta = body.briefMeta ? String(body.briefMeta).slice(0, 100000) : null;
       const rows = await dbQuery(
-        `INSERT INTO extractions (user_id, filename, author, genre, subtype, word_count, chunks, read_position, text)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `INSERT INTO extractions (user_id, filename, author, genre, subtype, word_count, chunks, read_position, brief_meta, text)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          ON CONFLICT (user_id, filename) DO UPDATE SET
            author = COALESCE(EXCLUDED.author, extractions.author),
            genre = EXCLUDED.genre, subtype = EXCLUDED.subtype,
            word_count = EXCLUDED.word_count, chunks = EXCLUDED.chunks,
            read_position = EXCLUDED.read_position,
+           brief_meta = COALESCE(EXCLUDED.brief_meta, extractions.brief_meta),
            text = EXCLUDED.text, updated_at = now()
          RETURNING filename, author, genre, subtype, word_count, chunks, read_position, created_at, updated_at`,
-        [userId, filename, author, genre, subtype, wordCount, chunkCount, readPosition, text]
+        [userId, filename, author, genre, subtype, wordCount, chunkCount, readPosition, briefMeta, text]
       );
       send(res, 200, { ok: true, item: rows[0] });
       return;
@@ -1150,7 +1166,11 @@ Use "remember" when the user states a lasting preference or a goal (e.g. "I want
     let text;
     let chunks;
     let book = null;
-    if (typeof file.cullText === "string") {
+    if (typeof file.synthesizeText === "string") {
+      // Book-level synthesis: notes in, one synthesis out (handled below).
+      text = file.synthesizeText;
+      chunks = [{ label: "Book synthesis", text: file.synthesizeText }];
+    } else if (typeof file.cullText === "string") {
       // Second pass: candidate notes from pass 1, culled globally below.
       text = file.cullText;
       chunks = [{ label: "Candidate notes", text: file.cullText }];
@@ -1220,6 +1240,29 @@ Use "remember" when the user states a lasting preference or a goal (e.g. "I want
         "Keep ONLY the highest-value points (roughly the top 20%): drop anything already covered by the earlier kept themes below, merge overlapping points, and cut weak or repetitive material. Add NO new facts that are not in the candidate notes. Output tight bullets only, roughly 70-110 words, in the same language as the notes. Do not mix languages or scripts.\n\n" +
         "Already-kept themes from earlier parts (do not repeat these):\n" + (file.priorThemes || "(none yet)")
       : extractionPrompt;
+
+    // Book-level synthesis: reads every section note once and writes the
+    // book's thesis, vital few, what to skip, connections and concept index.
+    // This becomes Brief's real gist instead of sampled bullets.
+    if (typeof file.synthesizeText === "string") {
+      const synthesisPrompt = `ROLE: BOOK SYNTHESISER
+You receive the culled extraction notes from every section of ONE book (each block starts with "### ..."). Write ONE compact book-level synthesis in exactly this format:
+
+THESIS: the book's core argument in 1-2 sentences.
+VITAL FEW:
+1. highest-leverage idea (one sentence)
+2. ...
+3. ...
+(3-5 numbered ideas total)
+SKIP: what the reader can safely skip or de-prioritise, one sentence.
+CONNECTIONS: how the parts build on each other, 1-2 sentences.
+CONCEPTS: 4-8 concept tags, each with the section numbers where it appears, as name [1,4,9]; separate entries with "; ".
+
+Rules: dense and plain, no filler, no headings beyond the labels above. Section numbers refer to the order of the note blocks you received (first block = 1). Stay faithful to the notes; do not invent ideas or sections.`;
+      const synthesis = await callNvidia(synthesisPrompt, file.synthesizeText, "book synthesis", 45000, 800, true);
+      send(res, 200, { synthesis, synthesize: true, filename: file.name, build: BUILD_TAG });
+      return;
+    }
 
     console.log("Chunks:", chunks.length, "Genre:", gi.genre, "build:", BUILD_TAG);
 

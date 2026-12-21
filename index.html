@@ -504,6 +504,8 @@
     .detail-rows > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.65rem 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
     .detail-rows > div > span:first-child { color: var(--muted); }
     .detail-excerpt { color: var(--muted); font-size: 0.9rem; line-height: 1.6; margin: 0.5rem 0 0.25rem; }
+    .detail-gist { margin: 0.5rem 0 0.25rem; }
+    .detail-gist p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
     /* Home: continue-reading card */
     .continue-card {
       display: flex;
@@ -2970,7 +2972,10 @@
       libraryFetchDone = (server !== null) || !currentUser;
       const serverFiles = new Set((server || []).map(i => i.filename));
       libraryView = [
-        ...(server || []).map(i => ({ filename: i.filename, author: i.author, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks })),
+        ...(server || []).map(i => {
+          const meta = parseBriefMeta(i.brief_meta);
+          return { filename: i.filename, author: i.author, genre: i.genre, subtype: i.subtype, createdAt: i.updated_at || i.created_at, source: 'server', readPosition: i.read_position ?? 0, chunks: i.chunks, synthesis: meta.synthesis, concepts: meta.concepts };
+        }),
         ...local.filter(i => !serverFiles.has(i.filename)).map(i => ({ ...i, source: 'device', readPosition: i.readPosition ?? 0, chunks: i.chunks }))
       ];
       list.dataset.painted = '1';
@@ -3118,6 +3123,7 @@
         const localCopy = loadLibrary().find(i => i.filename === item.filename);
         const bookmarkCount = localCopy && Array.isArray(localCopy.bookmarks) ? localCopy.bookmarks.length : 0;
         const isOffline = !!localCopy;
+        const synthesis = String(item.synthesis || (localCopy && localCopy.synthesis) || '').trim();
         let pendingList = [];
         try { pendingList = JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch (e) {}
         const isPending = pendingList.some(p => p.filename === item.filename);
@@ -3138,6 +3144,7 @@
               <div><span>Added</span><span>${new Date(item.createdAt).toLocaleDateString()}</span></div>
             </div>
             ${excerpt ? `<p class="detail-excerpt">“${escapeHtml(excerpt)}…”</p>` : ''}
+            ${synthesis ? `<div class="detail-gist"><span class="stat-eyebrow">Brief gist</span><p>${escapeHtml(synthesis.slice(0, 420))}${synthesis.length > 420 ? '…' : ''}</p></div>` : ''}
             <div class="item-actions">
               <button type="button" class="btn-outline btn-accent" onclick="closeReaderModal(); openReader(${idx})">Read</button>
               <button type="button" class="btn-outline" onclick="closeReaderModal(); deleteItem(${idx})">Delete</button>
@@ -3888,7 +3895,8 @@
           sections: Number(i.chunks) || 0,
           lastReadAt: Number(i.lastReadAt) || 0,
           excerpt: String(i.text || '').replace(/^###.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120),
-          gist: briefGist(i),
+          gist: i.synthesis ? String(i.synthesis).replace(/\s+/g, ' ').slice(0, 420) : briefGist(i),
+          concepts: Array.isArray(i.concepts) ? i.concepts.map(c => c.name).slice(0, 8) : [],
           bookmarks: Array.isArray(i.bookmarks) ? i.bookmarks.length : 0
         })),
         prefs: loadBriefPrefs(),
@@ -3944,6 +3952,31 @@
         if (line) bits.push(line.slice(0, 120));
       }
       return bits.join(' | ');
+    }
+
+    // Concept index parsed from the synthesis: [{ name, sections }].
+    function parseConcepts(synthesis) {
+      const m = String(synthesis || '').match(/CONCEPTS:\s*(.+)/i);
+      if (!m) return [];
+      return m[1].split(';').map(part => {
+        const pm = part.match(/(.+?)\s*\[([\d,\s]+)\]/);
+        if (!pm) return null;
+        return {
+          name: pm[1].trim().slice(0, 60),
+          sections: pm[2].split(',').map(n => parseInt(n, 10)).filter(Number.isInteger)
+        };
+      }).filter(Boolean).slice(0, 10);
+    }
+
+    // Library metadata saved as JSON in the brief_meta column.
+    function parseBriefMeta(value) {
+      try {
+        const meta = typeof value === 'string' ? JSON.parse(value) : (value || {});
+        return {
+          synthesis: typeof meta.synthesis === 'string' ? meta.synthesis : '',
+          concepts: Array.isArray(meta.concepts) ? meta.concepts : []
+        };
+      } catch (e) { return { synthesis: '', concepts: [] }; }
     }
     function briefPassages(query, k = 5) {
       const terms = [...new Set((String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !BRIEF_STOP.has(t)))];
@@ -4932,6 +4965,27 @@
         });
         if (culled.length) { parts.length = 0; parts.push(...culled); }
 
+        // 4) Book-level synthesis: one pass over every note -> thesis, vital
+        //    few, what to skip, connections and a concept index. Stored with
+        //    the extraction and used as Brief's real gist.
+        let synthesis = '';
+        let concepts = [];
+        if (!isCancelled()) {
+          statusText.textContent = 'Writing book synthesis…';
+          setStep('distil', 'active', 'Synthesis');
+          try {
+            const d = await postJson({ synthesize: true, title: name, text: parts.join('\n\n') }, ac.signal);
+            synthesis = String(d.synthesis || '').trim();
+            concepts = parseConcepts(synthesis);
+            synthesis = synthesis.replace(/^\s*CONCEPTS:.*$/mi, '').trim();
+          } catch (e) {
+            console.warn('Synthesis skipped:', e.message);
+          }
+        }
+        const briefMeta = (synthesis || concepts.length) ? JSON.stringify({ synthesis, concepts }) : '';
+        // Keep the final (culled + synthesised) copy on this device too.
+        saveToLibrary({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, readPosition: 0, synthesis, concepts, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+
         // User cancelled during the cull pass: keep the partial result.
         if (isCancelled()) {
           finishCancelled();
@@ -4941,11 +4995,11 @@
         // Sync the finished extraction to the database library (non-fatal:
         // the device copy already holds it; failures are queued for retry).
         try {
-          await saveToServerLibrary({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, doneCount, readPosition: 0 });
+          await saveToServerLibrary({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, doneCount, readPosition: 0, briefMeta });
           statusText.textContent = 'Extraction complete — saved to library.';
         } catch (e) {
           console.warn('Server library save skipped:', e.message);
-          queuePendingSync({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, readPosition: 0 });
+          queuePendingSync({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, readPosition: 0, briefMeta });
           statusText.textContent = 'Extraction complete — saved on this device only (account sync failed: ' + e.message.slice(0, 120) + ')';
         }
 
