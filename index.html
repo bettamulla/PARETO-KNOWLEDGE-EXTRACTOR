@@ -1663,6 +1663,13 @@
     }
     .bubble.typing { background: rgba(255, 255, 255, 0.05); }
     .bubble-via { display: block; margin-top: 4px; font-size: 0.65rem; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.28); }
+    /* Brief: follow-ups on commitments */
+    .commit-card { margin: 0 0 10px; padding: 14px; border: 1px solid rgba(10, 132, 255, 0.3); border-radius: 18px; background: rgba(10, 132, 255, 0.1); }
+    .commit-text { margin: 4px 0 10px; font-size: 0.9rem; line-height: 1.5; }
+    .commit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .commit-actions button { flex: none; min-height: 36px; padding: 0 14px; font-size: 0.8125rem; }
+    /* Brief: tappable citations */
+    .cite { border: 0; background: transparent; color: var(--tint-text); font: inherit; font-size: 0.85em; padding: 0 2px; cursor: pointer; }
     .action-chip {
       gap: 6px;
       margin-top: 11px;
@@ -1933,6 +1940,7 @@
           <div class="brief-list" id="brief-similar"></div>
         </div>
       </div>
+      <div id="commitments"></div>
       <div class="brief-chat" id="brief-chat"></div>
       <div class="pinned-row" id="pinned-row" hidden></div>
       <div class="prompt-chips" id="prompt-chips"></div>
@@ -2217,17 +2225,19 @@
     const IDB_NAME = 'pareto-library';
     const IDB_STORE = 'extractions';
     const RUN_STORE = 'runs';
+    const EMBED_STORE = 'embeddings';
     const RUN_ID = 'current';
 
     function openIdb() {
       if (idbPromise) return idbPromise;
       idbPromise = new Promise((resolve, reject) => {
         if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB unavailable')); return; }
-        const req = indexedDB.open(IDB_NAME, 2);
+        const req = indexedDB.open(IDB_NAME, 3);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE, { keyPath: 'filename' });
           if (!db.objectStoreNames.contains(RUN_STORE)) db.createObjectStore(RUN_STORE, { keyPath: 'id' });
+          if (!db.objectStoreNames.contains(EMBED_STORE)) db.createObjectStore(EMBED_STORE, { keyPath: 'filename' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
@@ -2251,6 +2261,8 @@
     const idbRunGet = (id) => idbRun('readonly', (s) => s.get(id), RUN_STORE);
     const idbRunPut = (state) => idbRun('readwrite', (s) => s.put(state), RUN_STORE);
     const idbRunDelete = (id) => idbRun('readwrite', (s) => s.delete(id), RUN_STORE);
+    const idbEmbedGet = (filename) => idbRun('readonly', (s) => s.get(filename), EMBED_STORE);
+    const idbEmbedPut = (entry) => idbRun('readwrite', (s) => s.put(entry), EMBED_STORE);
 
     function loadLibrary() {
       return libraryCache;
@@ -3719,6 +3731,21 @@
       }
     }
 
+    // Jump to the exact section behind a citation [n].
+    async function openPassage(p) {
+      if (!p || !p.title) return;
+      await openByFilename(p.title);
+      const sections = splitSections(modalContent._rawText || '');
+      const label = String(p.section || '').toLowerCase();
+      let idx = sections.findIndex(s => label && (s.title.toLowerCase().includes(label) || label.includes(s.title.toLowerCase())));
+      if (idx < 0 && label) idx = sections.findIndex(s => s.body.toLowerCase().includes(label));
+      if (idx >= 0) {
+        modalContent.dataset.section = String(idx);
+        modalContent.dataset.follow = '0';
+        renderReader(modalContent, modalContent._rawText);
+      }
+    }
+
     document.getElementById('continue-btn').addEventListener('click', () => {
       openByFilename(document.getElementById('continue-card').dataset.filename);
     });
@@ -3771,7 +3798,10 @@
 
     function saveBriefChat() {
       try {
-        const keep = briefMessages.filter(m => !m.typing).slice(-40).map(m => ({ role: m.role, text: m.text, action: m.action || null }));
+        const keep = briefMessages.filter(m => !m.typing).slice(-40).map(m => ({
+          role: m.role, text: m.text, action: m.action || null,
+          cites: Array.isArray(m.cites) ? m.cites.slice(0, 6) : undefined
+        }));
         localStorage.setItem(BRIEF_KEY, JSON.stringify(keep));
       } catch (e) {}
     }
@@ -3822,6 +3852,51 @@
         saveBriefPrefs(prefs);
         renderBriefPinned();
       }
+    });
+
+    // ---- Commitments: what you decided to apply, raised again later ----
+    const COMMIT_KEY = 'pareto-commitments-v1';
+    function loadCommitments() { try { return JSON.parse(localStorage.getItem(COMMIT_KEY)) || []; } catch (e) { return []; } }
+    function saveCommitments(list) { try { localStorage.setItem(COMMIT_KEY, JSON.stringify(list.slice(-50))); } catch (e) {} }
+    function addCommitment(text, days) {
+      const t = String(text || '').trim().slice(0, 300);
+      if (!t) return;
+      const list = loadCommitments();
+      list.push({ id: Date.now().toString(36), text: t, days: Math.max(1, Math.min(60, Number(days) || 10)), createdAt: Date.now(), done: false });
+      saveCommitments(list);
+      renderCommitments();
+    }
+    function renderCommitments() {
+      const el = document.getElementById('commitments');
+      if (!el) return;
+      const due = loadCommitments().filter(c => !c.done && !c.dismissed && Date.now() >= c.createdAt + c.days * 86400000);
+      el.innerHTML = due.slice(0, 2).map(c => {
+        const elapsed = Math.max(1, Math.floor((Date.now() - c.createdAt) / 86400000));
+        return `<div class="commit-card">
+          <p class="stat-eyebrow">Follow-up</p>
+          <p class="commit-text">${elapsed} days ago you chose “${escapeHtml(c.text)}”. Did you do it?</p>
+          <div class="commit-actions">
+            <button type="button" class="resume-btn" data-commit="done:${c.id}">Did it</button>
+            <button type="button" class="btn-outline" data-commit="later:${c.id}">Not yet</button>
+            <button type="button" class="btn-outline" data-commit="drop:${c.id}">Drop</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    document.getElementById('commitments').addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('[data-commit]') : null;
+      if (!btn) return;
+      const [kind, id] = btn.dataset.commit.split(':');
+      const list = loadCommitments();
+      const c = list.find(x => x.id === id);
+      if (c) {
+        if (kind === 'done') c.done = true;
+        else if (kind === 'drop') c.dismissed = true;
+        else c.createdAt = Date.now() - Math.max(0, c.days - 3) * 86400000; // ask again in ~3 days
+        saveCommitments(list);
+      }
+      renderCommitments();
+      haptic();
     });
 
     // Keyword scoring over the library (title, author, text) for semantic-ish
@@ -3978,7 +4053,47 @@
         };
       } catch (e) { return { synthesis: '', concepts: [] }; }
     }
-    function briefPassages(query, k = 5) {
+    async function embedTexts(inputs, inputType) {
+      try {
+        const resp = await fetch('/api/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ embed: true, inputs, inputType })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !Array.isArray(data.embeddings)) return null;
+        return data.embeddings;
+      } catch (e) { return null; }
+    }
+    function cosine(a, b) {
+      let dot = 0, na = 0, nb = 0;
+      const n = Math.min(a.length, b.length);
+      for (let i = 0; i < n; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+      return na && nb ? dot / Math.sqrt(na * nb) : 0;
+    }
+    // Embed a book's sections once and cache the vectors in IndexedDB.
+    async function ensureBookEmbeddings(item) {
+      if (!item || !item.filename || !item.text) return null;
+      try {
+        const cached = await idbEmbedGet(item.filename);
+        const key = String(item.text.length);
+        if (cached && cached.key === key && Array.isArray(cached.vectors)) return cached;
+        const secs = briefSections(item);
+        if (!secs.length) return null;
+        const vectors = [];
+        for (let i = 0; i < secs.length; i += 24) {
+          const batch = secs.slice(i, i + 24);
+          const embs = await embedTexts(batch.map(s => (s.label + '\n' + s.text).slice(0, 1500)), 'passage');
+          if (!embs) return null;
+          batch.forEach((s, k) => { if (embs[k] && embs[k].length) vectors.push({ label: s.label, v: embs[k] }); });
+        }
+        const entry = { filename: item.filename, key, at: Date.now(), vectors };
+        await idbEmbedPut(entry).catch(() => {});
+        return entry;
+      } catch (e) { return null; }
+    }
+
+    async function briefPassages(query, k = 5) {
       const terms = [...new Set((String(query || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !BRIEF_STOP.has(t)))];
       if (!terms.length) return [];
       const docs = [];
@@ -3987,7 +4102,7 @@
       const N = docs.length;
       const df = {};
       for (const t of terms) df[t] = docs.reduce((n, d) => n + (d.sec.low.includes(t) ? 1 : 0), 0);
-      const scored = docs.map(d => {
+      for (const d of docs) {
         let sc = 0;
         for (const t of terms) {
           if (!df[t]) continue;
@@ -3996,8 +4111,33 @@
         }
         const title = shortTitle(d.item.filename).toLowerCase();
         for (const t of terms) if (title.includes(t)) sc += 1.5;
-        return { d, sc };
-      }).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc);
+        d.keyword = sc;
+        d.semantic = 0;
+      }
+      // Meaning-based ranking when section embeddings are cached; keywords
+      // stay as the backstop so it still works without an embedding model.
+      try {
+        const byBook = new Map();
+        for (const d of docs) {
+          if (byBook.has(d.item.filename)) continue;
+          const e = await idbEmbedGet(d.item.filename).catch(() => null);
+          if (e && Array.isArray(e.vectors) && e.vectors.length) byBook.set(d.item.filename, e.vectors);
+        }
+        if (byBook.size) {
+          const qv = (await embedTexts([String(query).slice(0, 1500)], 'query') || [])[0];
+          if (qv) {
+            for (const d of docs) {
+              const vecs = byBook.get(d.item.filename);
+              const hit = vecs && vecs.find(v => v.label === d.sec.label);
+              if (hit) d.semantic = cosine(qv, hit.v);
+            }
+          }
+        }
+      } catch (e) { /* keyword-only */ }
+      const scored = docs
+        .map(d => ({ d, sc: d.keyword + d.semantic * 12 }))
+        .filter(x => x.sc > 0.5)
+        .sort((a, b) => b.sc - a.sc);
       const out = [], per = {};
       for (const { d } of scored) {
         const key = d.item.filename;
@@ -4060,6 +4200,9 @@
     }
 
     function renderBrief() {
+      // Warm the section embeddings for the most recent books in the
+      // background so meaning-based retrieval gets sharper over time.
+      briefLibraryPool().filter(i => i.text).slice(0, 2).forEach(i => { ensureBookEmbeddings(i); });
       const items = briefLibraryPool();
       const recent = items.slice()
         .sort((a, b) => (b.lastReadAt || b.createdAt || 0) - (a.lastReadAt || a.createdAt || 0))
@@ -4078,6 +4221,7 @@
       const summary = document.getElementById('brief-context-summary');
       if (summary) summary.textContent = `${recent.length} recent · ${most.length} in progress · ${similar.length} similar`;
       renderBriefPinned();
+      renderCommitments();
       renderBriefChat();
     }
 
@@ -4136,9 +4280,12 @@
               }
             }
             const body = m.typing ? 'Brief is thinking…' : escapeHtml(m.fresh ? '' : m.text);
+            const linked = (m.role === 'ai' && !m.typing && !m.fresh && Array.isArray(m.cites))
+              ? body.replace(/\[(\d{1,2})\]/g, (mm, n) => m.cites[Number(n) - 1] ? `<button type="button" class="cite" data-cite="${i}:${n}">[${n}]</button>` : mm)
+              : body;
             const copy = m.role === 'ai' && !m.typing && !m.fresh ? `<button type="button" class="bubble-copy" data-copy="${i}">Copy</button>` : '';
             const via = m.role === 'ai' && m.model && !m.fresh ? `<span class="bubble-via">${escapeHtml(String(m.model).split('/').pop())}</span>` : '';
-            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${copy}${via}${extra}</div>`;
+            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${linked}${copy}${via}${extra}</div>`;
           }).join('')
         : '<div class="bubble ai">Hey, I\'m Brief. Ask me about your library, what to read or extract next, or for books similar to any title. You can attach photos too.</div>';
       // Once the conversation starts, the welcome card gives its space to chat.
@@ -4188,6 +4335,8 @@
         paintLibrary();
       } else if (action.type === 'remember') {
         addBriefPref(action.text);
+      } else if (action.type === 'commit') {
+        addCommitment(action.text, action.days);
       }
       haptic();
     }
@@ -4213,6 +4362,14 @@
             setTimeout(() => { cp.textContent = 'Copy'; }, 1500);
           }).catch(() => {});
         }
+        return;
+      }
+      const cite = e.target.closest('[data-cite]');
+      if (cite) {
+        const [mi, n] = cite.dataset.cite.split(':').map(Number);
+        const mm = briefMessages[mi];
+        const p = mm && Array.isArray(mm.cites) ? mm.cites[n - 1] : null;
+        if (p) openPassage(p);
         return;
       }
       const allow = e.target.closest('[data-allow]');
@@ -4308,7 +4465,7 @@
       // Short follow-ups ("why?", "another one") inherit the previous topic.
       const priorUser = history.filter(m => m.role === 'user').slice(-2).map(m => m.text).join(' ');
       const meaningful = (message.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !BRIEF_STOP.has(t));
-      context.passages = briefPassages(meaningful.length < 3 ? message + ' ' + priorUser : message);
+      context.passages = await briefPassages(meaningful.length < 3 ? message + ' ' + priorUser : message);
       context.candidates = scoreBooks(message).map(({ item, hits }) => ({
         title: shortTitle(item.filename),
         hits,
@@ -4324,7 +4481,7 @@
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
         briefMessages.pop(); // typing indicator
-        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true, model: data.model || '' };
+        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true, model: data.model || '', cites: (context.passages || []).map(p => ({ title: p.title, section: p.section })) };
         briefMessages.push(entry);
         saveBriefChat();
         renderBriefChat();
@@ -4985,6 +5142,8 @@
         const briefMeta = (synthesis || concepts.length) ? JSON.stringify({ synthesis, concepts }) : '';
         // Keep the final (culled + synthesised) copy on this device too.
         saveToLibrary({ filename: name, text: parts.join('\n\n'), author, genre, subtype, chunks: total, readPosition: 0, synthesis, concepts, createdAt: Date.now(), userId: currentUser ? currentUser.id : null });
+        // Kick off section embeddings for meaning-based retrieval (background).
+        ensureBookEmbeddings({ filename: name, text: parts.join('\n\n') });
 
         // User cancelled during the cull pass: keep the partial result.
         if (isCancelled()) {
