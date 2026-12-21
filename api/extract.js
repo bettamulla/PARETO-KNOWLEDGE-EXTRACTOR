@@ -273,6 +273,9 @@ function modelExtras(model) {
   if (model.includes("nemotron-3.5-lightning")) {
     return { chat_template_kwargs: { enable_thinking: false } };
   }
+  if (model.includes("gpt-oss")) {
+    return { reasoning_effort: "low" };
+  }
   if (model.includes("glm-5.3-flash") || model.includes("minimax-m3.1-flash")) {
     return { reasoning_effort: "low" };
   }
@@ -446,6 +449,49 @@ async function callNvidiaOnce(model, systemPrompt, chunkText, label, timeoutMs, 
 // (model retired), move to the next candidate — these failures return
 // in well under a second, so falling through costs almost nothing.
 // Timeouts/429/auth propagate immediately (caller retries those).
+// Brief talks to the user, so it wants the SMARTEST model that answers in
+// time, not the fastest. Strong models first (unknown ids 404 instantly and
+// are skipped), then the fast extraction chain as a last resort. Pin one
+// with NVIDIA_BRIEF_MODEL. Any failure falls through to the next model.
+const BRIEF_MODELS = [
+  process.env.NVIDIA_BRIEF_MODEL,
+  "openai/gpt-oss-120b",
+  "meta/llama-3.3-70b-instruct",
+  "qwen/qwen3-next-80b-a3b-instruct",
+  "minimaxai/minimax-m3.1-flash",
+  "z-ai/glm-5.3-flash",
+].filter(Boolean);
+let briefWorking = null;
+async function callBrief(systemPrompt, userContent, maxTokens, models) {
+  const chain = models || [...new Set([...BRIEF_MODELS, ...MODEL_CANDIDATES])];
+  const ordered = briefWorking && chain.includes(briefWorking) && !models ? [briefWorking, ...chain.filter((m) => m !== briefWorking)] : chain;
+  const deadline = Date.now() + 56000;
+  let lastErr = null;
+  for (const model of ordered) {
+    const remaining = deadline - Date.now();
+    if (remaining < 7000) break;
+    const budget = Math.min(30000, remaining);
+    try {
+      let out;
+      try {
+        out = await callNvidiaOnce(model, systemPrompt, userContent, "brief chat", budget, maxTokens, true, true);
+      } catch (e) {
+        if (e.status === 400 && Object.keys(modelExtras(model)).length) {
+          out = await callNvidiaOnce(model, systemPrompt, userContent, "brief chat", Math.min(budget, Math.max(5000, deadline - Date.now())), maxTokens, false, true);
+        } else throw e;
+      }
+      if (!String(out || "").replace(/\s+/g, "").length) throw httpError(502, "empty reply from " + model);
+      if (!models) briefWorking = model;
+      return { text: out, model };
+    } catch (e) {
+      lastErr = e;
+      if (e.status === 401 || e.status === 403) throw e; // key problem: no point trying others
+      console.warn("brief model failed (" + model + "): " + e.message + " - trying next");
+    }
+  }
+  throw lastErr || httpError(504, "Brief could not get an answer in time");
+}
+
 async function callNvidia(systemPrompt, chunkText, label, timeoutMs, maxTokens, rawUser = false, modelsOverride = null) {
   let lastErr = null;
   for (const model of (modelsOverride || modelChain())) {
@@ -1001,6 +1047,8 @@ HOW YOU THINK (always):
 
 PRIVATE REASONING: begin every reply with <think>...</think> (max 90 words): the real intent, the user's goal, which evidence you will use, the highest-leverage answer. It is hidden from the user. Then write only the reply.
 
+VOICE: you are a brilliant, well-read mentor speaking to a capable adult who is serious about self-education. Precise, articulate, economical: every sentence carries information. Natural prose, not templates - never start replies with "Within your library", never repeat the user's question back, no cheerleading, no filler, no hedging, no generic self-help platitudes. Have a point of view and defend it with evidence. Prefer the exact word to the vague one. If you do not know something, say so plainly.
+
 FORMAT: reply in the user's language. Plain text only - no asterisks, markdown, headings or tables. Titles plainly or in "quotes". Lists as short numbered lines. Default 2-6 sentences; plans, lessons and syntheses may run longer but stay dense and free of filler.
 PHOTOS: the user may attach photos (covers, pages, shelves, notes). Read them, say what you see, and use them as the reference.
 
@@ -1044,13 +1092,15 @@ Use "remember" when the user states a lasting preference or a goal (e.g. "I want
         const userContent = (history.length
           ? "Conversation so far:\n" + history.map((h) => h.role + ": " + h.text).join("\n") + "\n\n"
           : "") + message;
-        let rawReply;
+        let rawReply, answeredBy = "";
         if (images.length) {
-          const visionModels = [process.env.NVIDIA_VISION_MODEL, "google/gemma-3-12b-it", "google/gemma-3-4b-it"].filter(Boolean);
+          const visionModels = [process.env.NVIDIA_VISION_MODEL, "google/gemma-3-27b-it", "google/gemma-3-12b-it", "google/gemma-3-4b-it"].filter(Boolean);
           const parts = [{ type: "text", text: userContent }].concat(images.map((u) => ({ type: "image_url", image_url: { url: u } })));
-          rawReply = await callNvidia(briefSystem, parts, "brief chat (vision)", 45000, 1800, true, visionModels);
+          const r = await callBrief(briefSystem, parts, 1800, visionModels);
+          rawReply = r.text; answeredBy = r.model;
         } else {
-          rawReply = await callNvidia(briefSystem, userContent, "brief chat", 45000, 1800, true);
+          const r = await callBrief(briefSystem, userContent, 1800);
+          rawReply = r.text; answeredBy = r.model;
         }
         let reply = rawReply;
         let action = null;
@@ -1086,7 +1136,7 @@ Use "remember" when the user states a lasting preference or a goal (e.g. "I want
           .replace(/^#{1,6}\s+/gm, "")
           .replace(/`/g, "")
           .trim() || "I couldn't form an answer to that. Try rephrasing it.";
-        send(res, 200, { brief: true, reply, action });
+        send(res, 200, { brief: true, reply, action, model: answeredBy });
         return;
       }
       // Not a suggestion request: hand the parsed body to the upload path.

@@ -1660,6 +1660,7 @@
       border-bottom-left-radius: 5px;
     }
     .bubble.typing { background: rgba(255, 255, 255, 0.05); }
+    .bubble-via { display: block; margin-top: 4px; font-size: 0.65rem; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.28); }
     .action-chip {
       gap: 6px;
       margin-top: 11px;
@@ -4103,7 +4104,8 @@
             }
             const body = m.typing ? 'Brief is thinking…' : escapeHtml(m.fresh ? '' : m.text);
             const copy = m.role === 'ai' && !m.typing && !m.fresh ? `<button type="button" class="bubble-copy" data-copy="${i}">Copy</button>` : '';
-            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${copy}${extra}</div>`;
+            const via = m.role === 'ai' && m.model && !m.fresh ? `<span class="bubble-via">${escapeHtml(String(m.model).split('/').pop())}</span>` : '';
+            return `<div class="bubble ${m.role}${m.typing ? ' typing' : ''}">${body}${copy}${via}${extra}</div>`;
           }).join('')
         : '<div class="bubble ai">Hey, I\'m Brief. Ask me about your library, what to read or extract next, or for books similar to any title. You can attach photos too.</div>';
       // Once the conversation starts, the welcome card gives its space to chat.
@@ -4289,7 +4291,7 @@
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
         briefMessages.pop(); // typing indicator
-        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true };
+        const entry = { role: 'ai', text: data.reply || 'No reply.', action: data.action || null, fresh: true, model: data.model || '' };
         briefMessages.push(entry);
         saveBriefChat();
         renderBriefChat();
